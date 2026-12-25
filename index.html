@@ -207,6 +207,12 @@ table.t{width:100%;border-collapse:collapse}
 .acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px} .acts .pri{grid-column:1/-1;min-height:48px;font-size:16px}
 
 /* Thanh thao tác nổi */
+.tha{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:44px 20px;border:2px dashed var(--line2);border-radius:var(--r);background:#fff;cursor:pointer;color:var(--muted);font-size:14px} .tha b{font-size:17px;color:var(--text)} .tha .ic{width:34px;height:34px;color:var(--g)} .tha:hover,.tha.on,.tha:focus-within{border-color:var(--g);background:var(--g-bg)}
+.an{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none} label.btn{position:relative}
+.nums.bon{grid-template-columns:repeat(4,minmax(0,1fr))}
+.bk{display:grid;grid-template-columns:22px minmax(0,1fr) minmax(0,1.15fr) auto;gap:6px 16px;align-items:start;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:8px} .bk.sel{border-color:var(--g);background:var(--g-bg)} .bk>input{margin-top:4px} .bk .gd{grid-column:2} .bk .gd>b{font-size:16px;margin-right:8px;font-variant-numeric:tabular-nums} .bk .nd{font-size:13.5px;overflow-wrap:anywhere;color:#434c57}
+.bk .dn{grid-column:3} .bk .tag{white-space:normal;margin-bottom:4px} .bk .tag.g{background:#dcebcd} .bk .d1+.d1{margin-top:6px} .bk>.btn{grid-column:4} .bk.nho{display:flex;gap:12px;align-items:center;cursor:pointer} .xanh{color:var(--g-dark)} .cam{color:var(--amber)} .do{color:var(--red)}
+.abar .nw.grow{flex:1 0 auto}   /* thiếu chỗ thì nút xuống dòng, không che mất tổng tiền */
 .abar{position:sticky;bottom:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff;border:1px solid var(--g-line);border-radius:14px;padding:10px 14px;margin-top:14px;box-shadow:0 6px 22px rgba(20,30,45,.13);z-index:15}
 
 /* Kế hoạch */
@@ -253,7 +259,8 @@ table.t{width:100%;border-collapse:collapse}
 @media (max-width:700px){
   .g3,.g4{grid-template-columns:repeat(2,minmax(0,1fr))} .g2.stack{grid-template-columns:1fr}
   .olist{grid-template-columns:1fr}
-  .nums{grid-template-columns:repeat(2,minmax(0,1fr))} .nums .v{font-size:19px} .nums>*:last-child:nth-child(odd){grid-column:1/-1}
+  .bk{grid-template-columns:22px minmax(0,1fr)} .bk .dn,.bk>.btn{grid-column:2} .bk>.btn{justify-self:start}
+  .nums,.nums.bon{grid-template-columns:repeat(2,minmax(0,1fr))} .nums .v{font-size:19px} .nums>*:last-child:nth-child(odd){grid-column:1/-1}
   .g6{grid-template-columns:repeat(2,minmax(0,1fr))}
   .mbg{padding:0} .modal,.modal.sm,.modal.drawer{border-radius:0;max-width:none;height:100vh;height:100dvh;max-height:none}
   .mf .btn{flex:1}
@@ -325,7 +332,7 @@ function rawCall(token, action, payload) {
 // Thỉnh thoảng Google để treo 1 lời gọi nhiều phút. Việc chỉ ĐỌC thì gọi lại lần nữa và lấy lần nào xong trước.
 // Việc ghi không tự gọi lại, vì lần đầu có thể đã ghi rồi.
 const READS = ['me', 'orders', 'order.get', 'order.detail', 'delivery.list', 'geo.address', 'report.list', 'photo.get', 'invoice.html',
-  'cash.onHand', 'cash.submissions', 'plan.get', 'dan.list', 'users.list', 'log.list', 'log.summary', 'push.key'];
+  'cash.onHand', 'cash.submissions', 'bank.used', 'plan.get', 'dan.list', 'users.list', 'log.list', 'log.summary', 'push.key'];
 const WAIT = { again: 15000, stop: 60000 };   // mili giây: gọi lại sau, bỏ cuộc sau
 function readCall(token, action, payload) {
   return new Promise((resolve, reject) => {
@@ -957,7 +964,7 @@ const PhoneSetup = {
   },
   template: `<div v-if="!st.hide && IS_APP && Noti.state!=='none' && !(brief && ['bat','khong','chan'].includes(Noti.state))" class="card phone">
     <div class="row" v-if="Noti.install"><span class="grow"><b>Cài app lên màn hình chính</b><span class="muted small" style="display:block">Mở nhanh như app thường, nhận thông báo ổn định hơn.</span></span><button class="btn pri" @click="Push.install">Cài app</button></div>
-    <template v-if="Noti.state==='ios'"><b>Cài app để nhận thông báo trên iPhone</b><ol><li>Mở trang này bằng Safari.</li><li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên).</li><li>Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.</li><li>Mở Ecolar từ màn hình chính và bật thông báo.</li></ol></template>
+    <template v-if="Noti.state==='ios'"><b>Cài app để nhận thông báo trên iPhone</b><ol><li>Mở trang này bằng Safari.</li><li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên lên). Không thấy thì bấm nút <b>•••</b> cạnh ô địa chỉ, rồi chọn <b>Chia sẻ</b>.</li><li>Chọn <b>Thêm vào MH chính</b>, rồi bấm <b>Thêm</b>.</li><li>Mở Ecolar từ màn hình chính và bật thông báo.</li></ol></template>
     <div class="row" v-else-if="Noti.state==='tat'"><span class="grow"><b>Nhận thông báo trên máy này</b><span class="muted small" style="display:block">Máy báo cả khi không mở app.</span></span><button class="btn" :class="{pri: !Noti.install}" :disabled="Noti.busy" @click="Push.on">{{Noti.busy ? 'Đang bật…' : 'Bật thông báo'}}</button></div>
     <div class="row" v-else-if="Noti.state==='bat'"><span class="tag g">Đang bật</span><span class="grow">Máy này nhận thông báo</span><button class="btn sm" @click="Push.off()">Tắt</button></div>
     <span v-else-if="Noti.state==='chan'">Bạn đã chặn thông báo của Ecolar. Mở phần cài đặt của điện thoại hoặc trình duyệt, tìm Ecolar rồi cho phép thông báo.</span>
@@ -1182,6 +1189,410 @@ const OrderForm = {
     <InvoiceDialog v-if="ct.bill" :ids="[o.maDon]" @close="ct.bill=false"/>
     <DeliveryDialog v-if="st.upd" :order="o" @close="st.upd=false" @saved="emit('saved', $event)"/>
   </Modal>`
+};
+</script>
+
+  <script>
+/* ===== Đọc file sao kê ngân hàng và khớp với đơn. Chạy hoàn toàn trên máy, không gửi file đi đâu ===== */
+const BankFile = (() => {
+  const loi = m => { throw new Error(m); };
+  const KHONG_DOC = 'Không đọc được file này. Mở bằng Excel, chọn Lưu thành, lưu dạng .xlsx rồi tải lên lại.';
+  const chu = (b, ma) => new TextDecoder(ma || 'utf-8').decode(b);
+
+  /* ---------- .xlsx: file nén chứa các trang XML ---------- */
+  async function giaiNen(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength); let e = b.length - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) loi(KHONG_DOC);
+    const files = {}; let p = v.getUint32(e + 16, true);
+    for (let i = v.getUint16(e + 10, true); i > 0 && v.getUint32(p, true) === 0x02014b50; i--) {
+      const n = v.getUint16(p + 28, true), ten = chu(b.subarray(p + 46, p + 46 + n)).replace(/\\/g, '/').replace(/^\//, '');
+      files[ten] = { nen: v.getUint16(p + 10, true), dai: v.getUint32(p + 20, true), o: v.getUint32(p + 42, true) };
+      p += 46 + n + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
+    }
+    return { ten: Object.keys(files), async doc(t) {
+      const f = files[t]; if (!f) return '';
+      const s = f.o + 30 + v.getUint16(f.o + 26, true) + v.getUint16(f.o + 28, true), d = b.subarray(s, s + f.dai);
+      if (!f.nen) return chu(d);
+      if (typeof DecompressionStream === 'undefined') loi('Trình duyệt này quá cũ để đọc file .xlsx. Hãy cập nhật Chrome, hoặc lưu file dạng .csv.');
+      return chu(new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
+    } };
+  }
+  const the = (n, t) => [...n.getElementsByTagNameNS('*', t)];
+  const xml = s => new DOMParser().parseFromString(s, 'text/xml');
+  const gop = n => the(n, 't').filter(t => t.parentNode.localName !== 'rPh').map(t => t.textContent).join('');
+  const cot = r => { let n = 0; for (const c of r) { const k = c.charCodeAt(0) - 64; if (k < 1 || k > 26) break; n = n * 26 + k; } return n - 1; };
+  async function docXlsx(b) {
+    const z = await giaiNen(b), ss = z.ten.find(t => /sharedStrings\.xml$/i.test(t)), chung = ss ? the(xml(await z.doc(ss)), 'si').map(gop) : [], ra = [];
+    for (const t of z.ten.filter(t => /worksheets\/[^/]+\.xml$/i.test(t)).sort((a, b) => a.length - b.length || (a < b ? -1 : 1))) {
+      ra.push(the(xml(await z.doc(t)), 'row').map(r => { const d = [];
+        the(r, 'c').forEach((c, i) => { const k = c.getAttribute('r'), l = c.getAttribute('t'), v = the(c, 'v')[0], x = v ? v.textContent : '';
+          d[k ? cot(k) : i] = l === 's' ? chung[+x] || '' : l === 'inlineStr' ? gop(c) : l === 'e' ? '' : l === 'str' || x === '' ? x : l === 'd' ? x : +x; });
+        return d; }));
+    }
+    return ra;
+  }
+
+  /* ---------- .xls đời cũ (Excel 97-2003): nhiều ngân hàng vẫn xuất kiểu này ---------- */
+  function luong(b) {   // lấy phần "Workbook" ra khỏi vỏ OLE
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength), S = 1 << v.getUint16(30, true), F = 0xfffffffc, o = i => (i + 1) * S;
+    const dif = []; for (let i = 0; i < 109; i++) dif.push(v.getUint32(76 + i * 4, true));
+    for (let s = v.getUint32(68, true), n = 0; s < F && n < 9999; n++) { for (let i = 0; i < S / 4 - 1; i++) dif.push(v.getUint32(o(s) + i * 4, true)); s = v.getUint32(o(s) + S - 4, true); }
+    const fat = []; dif.filter(s => s < F).forEach(s => { for (let i = 0; i < S / 4; i++) fat.push(v.getUint32(o(s) + i * 4, true)); });
+    const noi = (dau, bang, lay) => { const l = []; for (let s = dau, n = 0; s < F && n <= bang.length; n++) { l.push(lay(s)); s = bang[s]; } const r = new Uint8Array(l.reduce((t, x) => t + x.length, 0)); let p = 0; l.forEach(x => { r.set(x, p); p += x.length; }); return r; };
+    const to = s => b.subarray(o(s), o(s) + S), dir = noi(v.getUint32(48, true), fat, to), dv = new DataView(dir.buffer); let goc = null, wb = null, khoa = false;
+    for (let p = 0; p + 128 <= dir.length; p += 128) {
+      const ten = chu(dir.subarray(p, p + Math.max(0, dv.getUint16(p + 64, true) - 2)), 'utf-16le'), x = { dau: dv.getUint32(p + 116, true), dai: dv.getUint32(p + 120, true) };
+      if (dir[p + 66] === 5) goc = x; else if (ten === 'Workbook' || ten === 'Book') wb = x; else if (ten === 'EncryptedPackage') khoa = true;
+    }
+    if (khoa) loi('File đang đặt mật khẩu. Mở bằng Excel, bỏ mật khẩu rồi lưu lại dạng .xlsx.');
+    if (!wb) loi(KHONG_DOC);
+    if (wb.dai >= v.getUint32(56, true)) return noi(wb.dau, fat, to).subarray(0, wb.dai);
+    const nho = noi(goc.dau, fat, to), mb = noi(v.getUint32(60, true), fat, to), mv = new DataView(mb.buffer), mf = []; for (let i = 0; i + 4 <= mb.length; i += 4) mf.push(mv.getUint32(i, true));
+    return noi(wb.dau, mf, s => nho.subarray(s * 64, s * 64 + 64)).subarray(0, wb.dai);
+  }
+  function docXls(b) {
+    const w = luong(b), v = new DataView(w.buffer, w.byteOffset, w.byteLength), ra = []; let p = 0, sh = null, chung = [], cho = null, cu = null;
+    const rk = k => { let n; if (k & 2) n = k >> 2; else { const t = new DataView(new ArrayBuffer(8)); t.setUint32(4, k & 0xfffffffc, true); n = t.getFloat64(0, true); } return k & 1 ? n / 100 : n; };
+    const dat = (r, c, x) => { if (sh) (sh[r] = sh[r] || [])[c] = x; };
+    const str = (q, n) => { const hai = w[q] & 1; return chu(w.subarray(q + 1, q + 1 + n * (hai ? 2 : 1)), hai ? 'utf-16le' : 'windows-1252'); };
+    while (p + 4 <= w.length) {
+      const ma = v.getUint16(p, true), n = v.getUint16(p + 2, true), d = p + 4; p = d + n;
+      if (ma === 0x2f) loi('File đang đặt mật khẩu. Mở bằng Excel, bỏ mật khẩu rồi lưu lại dạng .xlsx.');
+      if (ma === 0x809) { if (cu === null) cu = v.getUint16(d, true) < 0x600; sh = v.getUint16(d + 2, true) === 0x10 ? [] : null; if (sh) ra.push(sh); }
+      else if (ma === 0x0a) sh = null;
+      else if (ma === 0xfc) {   // bảng chữ dùng chung, có thể dài qua nhiều đoạn nối tiếp
+        const doan = [[d, d + n]]; while (v.getUint16(p, true) === 0x3c) { const m = v.getUint16(p + 2, true); doan.push([p + 4, p + 4 + m]); p += 4 + m; }
+        let i = 0, q = d + 8; const sang = () => { while (q >= doan[i][1] && i + 1 < doan.length) q = doan[++i][0]; }, bo = m => { while (m > 0) { sang(); const k = Math.min(m, doan[i][1] - q); if (k <= 0) return; q += k; m -= k; } };
+        for (let t = v.getUint32(d + 4, true); t > 0; t--) {
+          sang(); if (q + 3 > w.length) break;
+          let len = v.getUint16(q, true), co = w[q + 2], rich = 0, ext = 0, s = ''; q += 3;
+          if (co & 8) { rich = v.getUint16(q, true); q += 2; } if (co & 4) { ext = v.getUint32(q, true); q += 4; }
+          while (len > 0) {
+            if (q >= doan[i][1]) { if (i + 1 >= doan.length) break; q = doan[++i][0]; co = w[q++]; }   // sang đoạn mới thì có lại 1 byte báo kiểu chữ
+            const rong = co & 1 ? 2 : 1, k = Math.min(len, Math.floor((doan[i][1] - q) / rong)); if (k <= 0) break;
+            s += chu(w.subarray(q, q + k * rong), rong === 2 ? 'utf-16le' : 'windows-1252'); q += k * rong; len -= k;
+          }
+          bo(rich * 4 + ext); chung.push(s);
+        }
+      } else if (sh) {
+        const r = n >= 6 ? v.getUint16(d, true) : 0, c = n >= 6 ? v.getUint16(d + 2, true) : 0;
+        if (ma === 0xfd) dat(r, c, chung[v.getUint32(d + 6, true)] || '');
+        else if (ma === 0x203) dat(r, c, v.getFloat64(d + 6, true));
+        else if (ma === 0x27e) dat(r, c, rk(v.getInt32(d + 6, true)));
+        else if (ma === 0xbd) for (let i = 0; i < (n - 6) / 6; i++) dat(r, c + i, rk(v.getInt32(d + 6 + i * 6, true)));
+        else if (ma === 0x204) dat(r, c, cu ? chu(w.subarray(d + 8, d + n), 'windows-1258') : str(d + 8, v.getUint16(d + 6, true)));
+        else if (ma === 0x06) { if (v.getUint16(d + 12, true) !== 0xffff) dat(r, c, v.getFloat64(d + 6, true)); else if (w[d + 6] === 0) cho = [r, c]; }
+        else if (ma === 0x207 && cho) { dat(cho[0], cho[1], str(d + 2, v.getUint16(d, true))); cho = null; }
+      }
+    }
+    return ra.map(s => Array.from(s, r => r || []));
+  }
+
+  /* ---------- Dạng chữ: CSV, bảng HTML hoặc XML đặt đuôi .xls ---------- */
+  function docChu(b) {
+    let s;
+    if (b[0] === 0xff && b[1] === 0xfe) s = chu(b, 'utf-16le'); else if (b[0] === 0xfe && b[1] === 0xff) s = chu(b, 'utf-16be');
+    else { try { s = new TextDecoder('utf-8', { fatal: true }).decode(b); } catch (e) { s = chu(b, 'windows-1258'); } }
+    s = s.replace(/^\ufeff/, '');
+    if (/<([\w]+:)?Workbook[\s>]/.test(s.slice(0, 3000))) return the(xml(s), 'Table').map(t => the(t, 'Row').map(r => { const d = []; the(r, 'Cell').forEach(c => { const i = +(c.getAttribute('ss:Index') || 0), x = the(c, 'Data')[0], v = x ? x.textContent : ''; if (i) d.length = i - 1; d.push(x && x.getAttribute('ss:Type') === 'Number' ? +v : v); }); return d; }));
+    if (/<table[\s>]/i.test(s)) {
+      const d = new DOMParser().parseFromString(s, 'text/html');
+      return [...d.querySelectorAll('table')].map(t => [...t.rows].map(r => { const o = []; [...r.cells].forEach(c => { o.push(c.textContent.trim()); for (let i = 1; i < Math.min(c.colSpan || 1, 40); i++) o.push(''); }); return o; }));
+    }
+    if (/[\x00-\x08]/.test(s.slice(0, 2000))) loi(KHONG_DOC);
+    // Dấu ngăn cột là dấu cho ra nhiều cột nhất, đều nhất
+    const tach = k => { const ra = []; let r = [], o = '', q = false; for (let i = 0; i < s.length; i++) { const c = s[i];
+      if (q) { if (c === '"') { if (s[i + 1] === '"') { o += c; i++; } else q = false; } else o += c; }
+      else if (c === '"' && !o.trim()) { q = true; o = ''; } else if (c === k) { r.push(o); o = ''; } else if (c === '\n') { r.push(o.replace(/\r$/, '')); ra.push(r); r = []; o = ''; } else o += c; }
+      if (o || r.length) { r.push(o); ra.push(r); } return ra; };
+    return [[',', ';', '\t', '|'].map(tach).map(t => ({ t, d: t.filter(r => r.length > 2).length * 100 + Math.max(...t.slice(0, 60).map(r => r.length)) })).sort((a, b) => b.d - a.d)[0].t];
+  }
+
+  async function doc(buf) {
+    const b = new Uint8Array(buf);
+    if (!b.length) loi('File trống.');
+    if (b[0] === 0x50 && b[1] === 0x4b) return docXlsx(b);
+    if (b[0] === 0xd0 && b[1] === 0xcf) { try { return docXls(b); } catch (e) { throw /mật khẩu/.test(e.message) ? e : new Error(KHONG_DOC); } }
+    if (chu(b.subarray(0, 5)) === '%PDF-') loi('Đây là file PDF. Vào trang ngân hàng tải lại sao kê dạng Excel hoặc CSV.');
+    return docChu(b);
+  }
+
+  /* ---------- Hiểu nội dung ô ---------- */
+  const trong = v => v === undefined || v === null || String(v).trim() === '';
+  function so(v) {   // "1.000.000", "1,000,000.00", "+500,000 VND", "(20.000)"
+    if (typeof v === 'number') return v;
+    let s = String(v == null ? '' : v).replace(/vn[dđ]|[đ₫\s\u00a0]/gi, ''); if (!/^[-+(]?[\d.,]+[)-]?$/.test(s) || !/\d/.test(s)) return null;
+    const am = /^[-(]|-$/.test(s); s = s.replace(/[-+()]/g, '');
+    const c = s.lastIndexOf(','), d = s.lastIndexOf('.'), k = Math.max(c, d);
+    if (k >= 0 && (c >= 0 && d >= 0 ? s.split(s[k]).length === 2 : s.split(s[k]).length === 2 && s.length - k !== 4)) s = s.slice(0, k).replace(/[.,]/g, '') + '.' + s.slice(k + 1); else s = s.replace(/[.,]/g, '');
+    return isNaN(+s) ? null : am ? -s : +s;
+  }
+  const TH = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+  const ghep = (y, m, d) => { y = +y; if (y < 100) y += 2000; m = +m; d = +d; const x = new Date(Date.UTC(y, m - 1, d)); return y > 2000 && y < 2100 && x.getUTCMonth() === m - 1 && x.getUTCDate() === d ? x.toISOString().slice(0, 10) : ''; };
+  function ngay(v, my) {   // my: file ghi tháng trước ngày
+    if (typeof v === 'number') return v > 36000 && v < 73000 ? new Date(Math.round((Math.floor(v) - 25569) * 864e5)).toISOString().slice(0, 10) : v > 2e7 && v < 2.1e7 ? ngay(String(v)) : '';
+    const s = String(v || ''); let m;
+    if ((m = /(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})/.exec(s))) return ghep(m[1], m[2], m[3]);
+    if ((m = /(?:^|\D)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)/.exec(s))) return my ? ghep(m[3], m[1], m[2]) : ghep(m[3], m[2], m[1]);
+    if ((m = /(\d{1,2})[-\s/]([a-z]{3})[a-z]*[-\s/,]+(\d{4}|\d{2})/i.exec(s)) && TH[m[2].toLowerCase()]) return ghep(m[3], TH[m[2].toLowerCase()], m[1]);
+    if ((m = /^\s*(20\d{2})(\d{2})(\d{2})(?:\d{6})?\s*$/.exec(s))) return ghep(m[1], m[2], m[3]);
+    if (/^\s*\d{5}(\.\d+)?\s*$/.test(s)) return ngay(+s);
+    return '';
+  }
+
+  /* ---------- Tìm dòng tiêu đề và vai trò từng cột ---------- */
+  function vai(h) {
+    const k = H.key(h); if (!k || k.length > 60) return '';
+    if (/sodu|balance/.test(k)) return 'du';
+    const co = /ghico|phatsinhco|psco|credit|tienvao|khoanthu|sotienthu/.test(k) || ['co', 'thu', 'cr'].includes(k), no = /ghino|phatsinhno|psno|debit|tienra|khoanchi|sotienchi/.test(k) || ['chi', 'dr'].includes(k) || /^\s*nợ\s*$/i.test(String(h).normalize('NFC'));   // "No." là số thứ tự, không phải Nợ
+    if ((co && no) || ['dc', 'cd', 'noco', 'cono', 'drcr', 'crdr', 'thuchi'].includes(k)) return /sotien|amount/.test(k) ? 'tien' : 'dau';
+    if (co) return 'co'; if (no) return 'no';
+    if (/^(stt|no|so)$/.test(k)) return '';
+    if (/^ngay|ngaygiaodich|ngaygd|date|^thoigian/.test(k)) return 'ngay';
+    if (/noidung|diengiai|mota|description|detail|remark|narrative|noidunggd/.test(k)) return 'nd';
+    if (/thamchieu|magiaodich|magd|sobuttoan|buttoan|sogiaodich|sogd|sochungtu|soct|reference|^ref|transactionid|transid|docno|trace/.test(k)) return 'ref';
+    if (/sotien|amount|^tien$|giatri/.test(k)) return 'tien';
+    if (/ghichu|note/.test(k)) return 'nd2';
+    return '';
+  }
+  function timCot(rows) {
+    let hay = { diem: 0 };
+    for (let r = 0; r < Math.min(rows.length, 60); r++) for (const hai of [0, 1]) {
+      const a = rows[r] || [], b = hai ? rows[r + 1] || [] : [], w = Math.max(a.length, b.length), c = { ngay: -1, co: -1, no: -1, tien: -1, dau: -1, nd: -1, nd2: -1, ref: -1, du: -1 };
+      if (hai && b.some(x => ngay(x) && !trong(x))) continue;   // dòng dưới đã là dữ liệu
+      for (let i = 0; i < w; i++) { const v = (hai && vai(b[i])) || vai(a[i]); if (v && c[v] < 0) c[v] = i; }
+      if (c.nd < 0) c.nd = c.nd2;
+      const tien = c.co >= 0 ? 'co' : c.tien >= 0 ? 'tien' : '';
+      const diem = (c.ngay >= 0 ? 3 : 0) + (tien === 'co' ? 3 : tien ? 2 : 0) + (c.nd >= 0 ? 2 : 0) + (c.ref >= 0 ? 1 : 0) + (c.du >= 0 ? .5 : 0) + (c.no >= 0 ? .5 : 0) - hai * .1;
+      if (diem > hay.diem) hay = { diem, r, dau: r + 1 + hai, c, tien: tien ? c[tien] : -1, ten: Array.from({ length: w }, (_, i) => [a[i], b[i]].filter(x => !trong(x)).join(' ').replace(/\s+/g, ' ')) };
+    }
+    return hay;
+  }
+  /** Đọc các trang của file -> bảng có sẵn cột đoán được. ok=false: chưa đủ cột, phải chọn tay */
+  function mo(trang) {
+    trang = trang.map(t => t.filter(r => r && Array.from(r).some(x => !trong(x)))).filter(t => t.length); if (!trang.length) loi('File không có dòng nào.');
+    const hay = trang.map(rows => ({ rows, t: timCot(rows) })).sort((a, b) => b.t.diem - a.t.diem || b.rows.length - a.rows.length)[0], { rows, t } = hay, w = Math.max(...rows.slice(0, 500).map(r => r.length));
+    const c = t.c || {}, dau = t.dau || 0, mau = i => { for (let r = dau; r < Math.min(rows.length, dau + 40); r++) if (!trong(rows[r][i])) return String(rows[r][i]).replace(/\s+/g, ' ').slice(0, 24); return ''; };
+    const cots = Array.from({ length: w }, (_, i) => ({ i, ten: (t.ten && t.ten[i]) || '', mau: mau(i) })).filter(x => x.ten || x.mau);
+    const b = { rows, dau, cots, du: c.du === undefined ? -1 : c.du, no: c.no === undefined ? -1 : c.no, dc: c.dau === undefined ? -1 : c.dau, map: { ngay: c.ngay ?? -1, tien: t.tien ?? -1, nd: c.nd ?? -1, ref: c.ref ?? -1 } };
+    b.sig = H.key(cots.map(x => x.ten).join('')).slice(0, 200);
+    b.ok = b.map.ngay >= 0 && b.map.tien >= 0 && lay(b).txs.length > 0;
+    return b;
+  }
+
+  /** Các khoản tiền vào theo cột đang chọn */
+  function lay(b) {
+    const m = b.map, txs = [], dem = {}; let ra = 0, am = false, sai = 0;
+    if (m.ngay < 0 || m.tien < 0) return { txs, ra, am, sai };
+    const ds = b.rows.slice(b.dau), t = H.today(), hop = my => ds.reduce((s, r) => { const k = ngay(r[m.ngay], my); return s + (k ? (k <= t ? 1 : -1) : 0); }, 0), my = hop(true) > hop(false);
+    ds.forEach(r => {
+      const d = ngay(r[m.ngay], my), v = so(r[m.tien]); if (!d) { if (v) sai++; return; }
+      const dau = b.dc >= 0 ? H.key(r[b.dc]) || String(r[b.dc] || '').trim() : ''; if (v < 0 || dau) am = true;
+      if (v === null || v <= 0 || (dau && /^(d|n|chi|-)/.test(dau))) { if (v || (b.no >= 0 && so(r[b.no]))) ra++; return; }
+      const tien = Math.round(v), nd = trong(r[m.nd]) ? '' : String(r[m.nd]).replace(/\s+/g, ' ').trim(), ref = trong(r[m.ref]) ? '' : String(r[m.ref]).replace(/\s+/g, ' ').trim();
+      // Tên, số tài khoản người chuyển có khi nằm ở cột riêng nên gộp mọi ô chữ để dò
+      const chuoi = [nd].concat(Array.from(r).filter((x, i) => ![m.ngay, m.tien, m.nd, b.du, b.no, m.ref].includes(i) && typeof x === 'string' && so(x) === null && !ngay(x))).join(' \n ');
+      const lan = k => { dem[k] = (dem[k] || 0) + 1; return dem[k] > 1 ? k + '#' + dem[k] : k; };
+      // Số tham chiếu chỉ đáng tin khi đủ dài; không thì nhận diện bằng ngày, số tiền và nội dung
+      txs.push({ ngay: d, tien, nd: nd || chuoi.trim(), ref, chuoi, k: (ref.match(/\d/g) || []).length >= 4 ? lan(d + '|' + tien + '|' + H.key(ref).slice(0, 60)) : '', n: lan(d + '|' + tien + '|' + H.key(nd).slice(0, 100) + '|nd') });
+    });
+    txs.forEach((x, i) => { x.i = i; });
+    return { txs, ra, am: am || b.no >= 0 || ra > 0, sai };
+  }
+
+  /* ---------- Khớp với đơn ---------- */
+  const soDT = s => { const l = [], re = /(?:^|\D)((?:84|0)(?:[ .\-]?\d){9})(?!\d)/g; let m; s = String(s || ''); while ((m = re.exec(s))) l.push('0' + m[1].replace(/\D/g, '').replace(/^(84|0)/, '')); return l; };
+  const dtDon = o => { const l = soDT(o.sdt); String(o.sdt || '').split(/[\n/,;]+/).forEach(x => { const d = x.replace(/\D/g, ''); if (d.length === 9 && d[0] !== '0') l.push('0' + d); }); return [...new Set(l)]; };
+  const tenDon = o => { const w = H.norm(H.first(o.khach)).replace(/\(.*?\)/g, ' ').replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(x => x && !['anh', 'chi', 'co', 'chu', 'bac', 'ong', 'ba', 'em', 'a', 'c', 'kh', 'khach'].includes(x)); return w.length >= 2 && w.join('').length >= 6 ? w.join(' ') : ''; };
+  const cachNgay = (a, b) => Math.abs(new Date(a) - new Date(b)) / 864e5;
+
+  function khop(txs, orders, used) {
+    const ma = {}, sdt = {}, mo = [], daGhep = new Set(); used = used || [];
+    used.forEach(u => (u.don || []).forEach(d => daGhep.add(d)));
+    const con = {};   // số còn nợ chưa có khoản nào trong file nhận
+    orders.forEach(o => {
+      if (!o.m) return; ma[H.key(o.maDon)] = o; dtDon(o).forEach(p => (sdt[p] = sdt[p] || []).push(o));
+      if (['cho_tien', 'chua_giao'].includes(o.m.stage) && o.m.khachNo > 0 && !(o.m.gvGiu > 0)) { mo.push(o); con[o.maDon] = o.m.khachNo; }
+    });
+    const cu = (a, b) => (a.m.stage === 'cho_tien' ? 0 : 1) - (b.m.stage === 'cho_tien' ? 0 : 1) || String(a.ngayGiao || a.ngayLen || '9').localeCompare(String(b.ngayGiao || b.ngayLen || '9')), no = l => l.reduce((s, o) => s + con[o.maDon], 0);
+    const kq = txs.map(t => {
+      const u = used.find(u => (t.k && u.k ? t.k === u.k : t.n === u.n)); if (u) return { muc: 'cu', don: [], ly: 'Đã khớp trước đó' + (u.don.length ? ' với ' + u.don.join(', ') : '') };
+      const s = H.key(t.chuoi + ' ' + t.ref), l = []; let m; const re = /dh(\d{6})(\d{3})(\d?)/g; while ((m = re.exec(s))) { const o = ma['dh' + m[1] + m[2] + m[3]] || ma['dh' + m[1] + m[2]]; if (o && !l.includes(o)) l.push(o); }
+      return { maDon: l, cho: true };
+    });
+    const gan = (i, muc, l, ly) => { let c = txs[i].tien; l.forEach(o => { const a = Math.min(c, con[o.maDon]); con[o.maDon] -= a; c -= a; }); kq[i] = { muc, don: l.map(o => o.maDon), ly }; };
+    const lech = (i, l) => { const d = txs[i].tien - no(l); return d > 0 ? 'Thừa ' + H.money(d) + 'đ' : l.every(o => o.m.stage === 'chua_giao') ? 'Trả trước một phần' : 'Thiếu ' + H.money(-d) + 'đ'; };
+    const tatCa = fn => txs.forEach((t, i) => { if (kq[i].cho) fn(t, i, kq[i]); });
+    const chan = l => { const o = l.find(o => o.m.gvGiu > 0 && o.m.stage !== 'huy' && o.m.stage !== 'xong'); return o && 'Đơn ' + o.maDon + ' đang ghi giao vận giữ ' + H.money(o.m.gvGiu) + 'đ tiền mặt. Xử lý khoản đó trước'; };
+
+    // 1. Nội dung có mã đơn. Cùng mã mà chuyển nhiều lần thì cộng lại
+    const nhom = {}; tatCa((t, i, k) => { if (k.maDon.length) { const g = k.maDon.map(o => o.maDon).sort().join(); (nhom[g] = nhom[g] || []).push(i); } });
+    Object.values(nhom).forEach(is => {
+      const l0 = kq[is[0]].maDon, l = l0.filter(o => con[o.maDon] > 0).sort(cu);
+      if (!l.length) { const c = chan(l0), huy = l0.find(o => o.m.stage === 'huy'); is.forEach(i => { kq[i] = c ? { muc: 'khong', don: [], ly: c } : huy ? { muc: 'khong', don: [], ly: 'Đơn ' + huy.maDon + ' đã hủy' } : { muc: 'cu', don: [], ly: 'Đơn ' + l0.map(o => o.maDon).join(', ') + ' đã chốt tiền trước đó' }; }); return; }
+      const c = l.length < l0.length && chan(l0), tong = is.reduce((s, i) => s + txs[i].tien, 0), du = tong === no(l) && !c;
+      is.forEach(i => { const l1 = l.filter(o => con[o.maDon] > 0); if (!l1.length) { kq[i] = { muc: 'khong', don: [], ly: 'Đúng mã đơn ' + l[0].maDon + ', nhưng khoản khác trong file đã đủ tiền đơn này' }; return; }
+        let r = txs[i].tien; const nhan = l1.filter(o => { if (r <= 0) return false; r -= con[o.maDon]; return true; }); gan(i, du ? 'chac' : 'xem', nhan, 'Đúng mã đơn' + (du ? (is.length > 1 ? ', ' + is.length + ' lần chuyển cộng lại đủ tiền' : ' và số tiền') : '. ' + (c || lech(i, nhan)))); });
+    });
+
+    // 2. Nội dung có số điện thoại của khách
+    tatCa((t, i) => {
+      const tat = [...new Set(soDT(t.chuoi).flatMap(p => sdt[p] || []))]; if (!tat.length) return;
+      const l = tat.filter(o => con[o.maDon] > 0).sort(cu);
+      if (!l.length) { const c = chan(tat); kq[i] = { muc: c ? 'khong' : 'cu', don: [], ly: c || 'Đúng số điện thoại, nhưng khách này không còn đơn nào nợ tiền' }; return; }
+      const mot = l.filter(o => con[o.maDon] === t.tien); let chon = mot.length ? [mot[0]] : no(l) === t.tien ? l : null, ly = 'Đúng số điện thoại và số tiền' + (chon && chon.length > 1 ? ' của ' + chon.length + ' đơn' : ''), xem = '';
+      if (!chon && l.length <= 12) { const hop = []; for (let b = 1; b < 1 << l.length && hop.length < 2; b++) if (l.reduce((s, o, k) => s + (b >> k & 1 ? con[o.maDon] : 0), 0) === t.tien) hop.push(b); if (hop.length) { chon = l.filter((o, k) => hop[0] >> k & 1); ly = 'Đúng số điện thoại, ' + chon.length + ' đơn cộng lại đúng số tiền'; xem = hop.length > 1 ? 'có nhiều cách ghép' : 'khách còn đơn khác'; } }
+      if (!chon) { let c = t.tien; chon = l.filter(o => { if (c <= 0) return false; c -= con[o.maDon]; return true; }); return gan(i, 'xem', chon, 'Đúng số điện thoại. ' + lech(i, chon)); }
+      if (mot.length > 1) xem = 'khách có ' + mot.length + ' đơn cùng số tiền, app chọn đơn cũ nhất';
+      const roi = tat.find(o => o.m.stage === 'xong' && !daGhep.has(o.maDon) && o.m.phaiThu === t.tien && (!o.ngayThu || cachNgay(o.ngayThu, t.ngay) <= 10));
+      if (roi) xem = 'có thể là tiền của đơn ' + roi.maDon + ' đã chốt trước đó';
+      else if (chon.some(o => o.ngayLen && o.ngayLen > t.ngay)) xem = 'tiền về trước ngày lên đơn';
+      gan(i, xem ? 'xem' : 'chac', chon, ly + (xem ? ', nhưng ' + xem : ''));
+    });
+
+    // 3. Trùng tên và số tiền. 4. Chỉ trùng số tiền: gợi ý khi có đúng một đơn đã giao
+    const hopNgay = (o, t) => !(o.ngayLen && o.ngayLen > t.ngay);
+    tatCa((t, i) => { const s = ' ' + H.norm(t.chuoi).replace(/[^a-z]+/g, ' ') + ' ', l = mo.filter(o => con[o.maDon] === t.tien && hopNgay(o, t) && tenDon(o) && s.includes(' ' + tenDon(o) + ' ')).sort(cu); if (l.length) gan(i, 'xem', [l[0]], 'Trùng tên và số tiền' + (l.length > 1 ? ', có ' + l.length + ' đơn như vậy' : '')); });
+    tatCa((t, i) => { const l = mo.filter(o => o.m.stage === 'cho_tien' && con[o.maDon] === t.tien && hopNgay(o, t)); if (l.length === 1) gan(i, 'xem', l, 'Chỉ trùng số tiền'); else kq[i] = { muc: 'khong', don: [], ly: l.length ? 'Có ' + l.length + ' đơn cùng số tiền' : 'Không tìm thấy đơn phù hợp' }; });
+    return kq;
+  }
+
+  /** Chia tiền các khoản vào đơn, cùng cách với confirmBank_ trên máy chủ. con: { mã đơn: còn nợ } (bị trừ dần) */
+  function chia(don, tien, con) {
+    const ra = don.map(id => { const a = Math.min(tien, con[id] || 0); con[id] = (con[id] || 0) - a; tien -= a; return { id, a, con: con[id] }; });
+    return { dong: ra, thua: tien, sai: ra.some(x => !(x.a > 0)) };
+  }
+  return { doc, mo, lay, khop, chia, so, ngay, soDT };
+})();
+</script>
+
+  <script>
+/* ===== Màn hình đối chiếu sao kê: chọn file -> xem app khớp -> xác nhận ===== */
+const BankMatch = {
+  props: ['orders'], emits: ['close', 'done'],
+  setup(p, { emit }) {
+    const NHOM = { chac: ['Khớp chắc chắn', 'g'], xem: ['Cần xem lại', 'a'], khong: ['Chưa khớp', ''], cu: ['Đã xử lý trước đó', ''] };
+    const st = reactive({ ten: '', b: null, txs: [], ra: 0, am: true, sai: 0, used: [], tab: 'chac', n: 60, tay: false, doi: null, q: '', hoi: false, dang: '', err: '', keo: false });
+    const byId = computed(() => { const m = {}; p.orders.forEach(o => { m[o.maDon] = o; }); return m; });
+    const nho = () => { try { return JSON.parse(localStorage.getItem('ecolar_saoke') || '{}'); } catch (e) { return {}; } };
+
+    async function nhan(file) {
+      if (!file || st.dang) return;
+      if (file.size > 15e6) { st.err = 'File lớn hơn 15 MB. Hãy tải sao kê theo khoảng ngày ngắn hơn.'; return; }
+      st.err = ''; st.dang = 'Đang đọc file…';
+      try {
+        const b = BankFile.mo(await BankFile.doc(await file.arrayBuffer())), cu = nho()[b.sig];
+        if (cu) { b.map = cu; b.ok = BankFile.lay(b).txs.length > 0; }
+        st.b = Vue.markRaw(b); st.ten = file.name; st.tay = !b.ok; await tinh(true);
+      } catch (e) { st.b = null; st.txs = []; st.err = e.message || String(e); }
+      finally { st.dang = ''; }
+    }
+    const map = reactive({ ngay: -1, tien: -1, nd: -1, ref: -1 });
+    /** Đọc lại các khoản theo cột đang chọn rồi khớp */
+    async function tinh(moi) {
+      if (moi) Object.assign(map, st.b.map);
+      const r = BankFile.lay(st.b); Object.assign(st, { ra: r.ra, am: r.am, sai: r.sai, n: 60, txs: [] });
+      if (!r.txs.length) return;
+      st.dang = 'Đang khớp đơn…';
+      try { st.used = await api('bank.used', { tu: r.txs.reduce((m, t) => t.ngay < m ? t.ngay : m, '9') }); } finally { st.dang = ''; }
+      st.txs = r.txs; ghep(true); st.tab = ['chac', 'xem', 'khong', 'cu'].find(k => dem.value[k]) || 'chac';
+    }
+    async function doiCot() {
+      Object.assign(st.b.map, map); const l = nho(); l[st.b.sig] = Object.assign({}, map);
+      try { await tinh(); } catch (e) { return; }
+      if (st.txs.length) { st.tay = false; localStorage.setItem('ecolar_saoke', JSON.stringify(Object.fromEntries(Object.entries(l).slice(-10)))); }
+    }
+    /** Khớp lại; giữ nguyên đơn kế toán tự chọn và những khoản kế toán đã bỏ tick. Chỉ lần đầu app mới tự tick */
+    function ghep(dau) {
+      const kq = BankFile.khop(st.txs, p.orders, st.used);
+      st.txs = st.txs.map((t, i) => { const k = kq[i];
+        if (t.tay && k.muc !== 'cu') { const don = t.don.filter(id => mo(byId.value[id])); if (don.length) return Object.assign({}, t, { don }); }
+        return Object.assign({}, t, k, { tay: false, muc: k.muc, tick: k.muc === 'chac' && (dau || t.tick) }); });
+    }
+    const mo = o => !!o && !!o.m && ['cho_tien', 'chua_giao'].includes(o.m.stage) && o.m.khachNo > 0 && !(o.m.gvGiu > 0);
+    watch(() => p.orders, () => { if (st.txs.length) ghep(); });
+
+    const dem = computed(() => st.txs.reduce((s, t) => { s[t.muc] = (s[t.muc] || 0) + 1; return s; }, {}));
+    const tongNhom = k => st.txs.reduce((s, t) => s + (t.muc === k ? t.tien : 0), 0);
+    const ds = computed(() => st.txs.filter(t => t.muc === st.tab));
+    const chon = computed(() => st.txs.filter(t => t.tick && t.don.length));
+    /** Kết quả từng khoản: tính các khoản đang tick trước, khoản chưa tick tính trên phần còn lại */
+    const kq = computed(() => {
+      const con = {}, r = {}; st.txs.forEach(t => (t.don || []).forEach(id => { const o = byId.value[id]; con[id] = o ? o.m.khachNo : 0; }));
+      chon.value.forEach(t => { r[t.i] = BankFile.chia(t.don, t.tien, con); });
+      st.txs.forEach(t => { if (!r[t.i] && t.don.length) r[t.i] = BankFile.chia(t.don, t.tien, Object.assign({}, con)); });
+      return { r, con };
+    });
+    const loi = computed(() => chon.value.some(t => kq.value.r[t.i].sai));
+    const tom = computed(() => { const s = { tien: 0, du: 0, thieu: 0, coc: 0, thua: 0, don: new Set() }; chon.value.forEach(t => { s.tien += t.tien; s.thua += kq.value.r[t.i].thua; t.don.forEach(d => s.don.add(d)); });
+      s.don.forEach(id => { s[kq.value.con[id] <= 0 ? 'du' : byId.value[id].m.stage === 'chua_giao' ? 'coc' : 'thieu']++; }); s.don = s.don.size; return s; });
+    watch(() => chon.value.length, n => { store.dirty = n > 0; }); onUnmounted(() => { store.dirty = false; });
+    const nhanXet = (t, d) => d.a <= 0 ? 'Đơn này không còn nợ, bỏ bớt' : d.con <= 0 ? 'Đủ tiền' : byId.value[d.id].m.stage === 'chua_giao' ? 'Chưa giao, ghi thành tiền cọc. Còn thu ' + H.money(d.con) + 'đ' : 'Khách còn nợ ' + H.money(d.con) + 'đ';
+
+    // Tự chọn đơn cho một khoản
+    const goiY = computed(() => { if (!st.doi) return []; const t = st.doi.t, q = H.norm(st.q).trim(), l = p.orders.filter(mo).filter(o => !q || H.norm([o.maDon, o.khach, o.sdt, o.sale].join(' ')).includes(q)), d = o => (st.doi.dau.includes(o.maDon) ? -1e13 : 0) + Math.abs(o.m.khachNo - t.tien); return l.sort((a, b) => d(a) - d(b)).slice(0, 40); });
+    const tongDoi = computed(() => st.doi.don.reduce((s, id) => s + byId.value[id].m.khachNo, 0));
+    function moDoi(t) { st.q = ''; st.doi = { t, don: t.don.slice(), dau: t.don.slice() }; }
+    function bat(id) { const l = st.doi.don, i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); }
+    function xongDoi() { const t = st.txs[st.doi.t.i], don = st.doi.don; Object.assign(t, { don, tay: don.length > 0, tick: don.length > 0, ly: don.length ? 'Bạn chọn đơn' : 'Chưa chọn đơn' }); if (!don.length) t.muc = 'khong'; else if (t.muc === 'khong') { t.muc = 'xem'; toast('Đã chuyển khoản này sang "Cần xem lại"'); } st.doi = null; }
+
+    async function luu() {
+      st.dang = 'Đang lưu…';
+      try {
+        const r = await api('bank.confirm', { items: chon.value.map(t => ({ k: t.k, n: t.n, ngay: t.ngay, tien: t.tien, nd: t.nd, ref: t.ref, don: t.don.map(id => ({ id, no: byId.value[id].m.khachNo })) })) });
+        toast('Đã ghi nhận ' + r.khoan + ' khoản, ' + H.money(r.tong) + 'đ cho ' + r.don + ' đơn');
+        chon.value.forEach(t => { st.used.push({ k: t.k, n: t.n, don: t.don.slice() }); }); st.txs.forEach(t => { if (t.tick) t.tay = false; t.tick = false; });
+        st.hoi = false; emit('done');
+      } catch (e) { st.hoi = false; } finally { st.dang = ''; }
+    }
+    const tenCot = c => (c.ten || 'Cột ' + (c.i + 1)).slice(0, 40) + (c.mau ? ' (vd: ' + c.mau + ')' : '');
+    const dong = () => { if (!store.dirty || confirm('Bạn chưa xác nhận các khoản đang chọn. Đóng sao kê?')) { store.dirty = false; emit('close'); } };
+    const khoang = computed(() => { const l = st.txs.map(t => t.ngay).sort(); return l.length ? (l[0] === l[l.length - 1] ? 'ngày ' + H.date(l[0]) : H.date(l[0]) + ' đến ' + H.date(l[l.length - 1])) : ''; });
+    return { st, H, NHOM, map, byId, dem, tongNhom, ds, chon, kq, loi, tom, nhanXet, goiY, tongDoi, moDoi, bat, xongDoi, luu, nhan, doiCot, tenCot, dong, khoang,
+      chonFile: e => { nhan(e.target.files[0]); e.target.value = ''; }, tha: e => { st.keo = false; nhan(e.dataTransfer.files[0]); }, tickHet: () => { const l = ds.value.filter(t => t.don.length), on = !l.every(t => t.tick); l.forEach(t => { t.tick = on; }); } };
+  },
+  template: `<div>
+    <PageHead title="Đối chiếu sao kê" :sub="st.txs.length ? st.ten : 'Tải sao kê ngân hàng lên, app tự tìm đơn khớp'"><label class="btn" v-if="st.b">File khác<input type="file" class="an" accept=".xlsx,.xls,.csv,.txt,.tsv,.htm,.html" @change="chonFile"></label><button class="btn" @click="dong">Đóng</button></PageHead>
+    <div class="note r mb" v-if="st.err"><Icon n="alert"/>{{st.err}}</div>
+    <label v-if="!st.b" class="tha" :class="{on: st.keo}" @dragover.prevent="st.keo=true" @dragleave="st.keo=false" @drop.prevent="tha"><Icon n="bank"/><b>{{st.dang || 'Chọn file sao kê'}}</b><span>hoặc kéo file thả vào đây. Nhận Excel (.xlsx, .xls) và CSV tải từ trang ngân hàng.</span>
+      <span>File được đọc ngay trên máy này. Chỉ những khoản bạn xác nhận mới được lưu lại.</span><input type="file" class="an" accept=".xlsx,.xls,.csv,.txt,.tsv,.htm,.html" @change="chonFile"></label>
+
+    <template v-else>
+      <div class="card" v-if="st.tay"><b>Cho app biết cột nào là gì</b><p class="muted small">App nhớ lựa chọn này cho lần sau.</p>
+        <div class="g2 mt"><label class="f" v-for="x in [['ngay','Ngày giao dịch',1],['tien','Tiền vào (ghi có)',1],['nd','Nội dung chuyển khoản',0],['ref','Số tham chiếu, mã giao dịch',0]]"><span :class="{req: x[2]}">{{x[1]}}</span><select v-model.number="map[x[0]]"><option :value="-1">{{x[2] ? 'Chọn cột' : 'Không có'}}</option><option v-for="c in st.b.cots" :value="c.i">{{tenCot(c)}}</option></select></label></div>
+        <div class="row mt"><button class="btn pri" :disabled="map.ngay<0 || map.tien<0 || !!st.dang" @click="doiCot">Đọc lại file</button><button class="btn" v-if="st.txs.length" @click="st.tay=false">Đóng</button></div></div>
+      <Skeleton v-if="st.dang && !st.txs.length"/>
+      <Empty v-else-if="!st.txs.length" icon="alert" title="Chưa đọc được khoản tiền vào nào">Chọn đúng cột ngày và cột tiền vào ở trên, rồi bấm "Đọc lại file".</Empty>
+      <template v-else>
+        <p class="muted mb">{{st.txs.length}} khoản tiền vào, {{khoang}}.<template v-if="st.ra"> Đã bỏ qua {{st.ra}} dòng tiền ra.</template> <button class="btn link sm" v-if="!st.tay" @click="st.tay=true">Đọc sai cột?</button></p>
+        <div class="note a mb" v-if="!st.am"><Icon n="alert"/>File không phân biệt tiền vào và tiền ra, app đang coi mọi dòng là tiền vào. Bấm "Đọc sai cột?" nếu không đúng.</div>
+        <div class="note a mb" v-if="st.sai"><Icon n="alert"/>{{st.sai}} dòng có số tiền nhưng không đọc được ngày nên bị bỏ qua (thường là dòng tổng cộng).</div>
+        <div class="nums bon"><button v-for="(x,k) in NHOM" :class="{on: st.tab===k}" @click="st.tab=k;st.n=60"><div class="l">{{x[0]}}</div><div class="v" :class="x[1]==='a' && dem[k] ? 'a' : ''">{{dem[k] || 0}} khoản</div><div class="l">{{H.money(tongNhom(k))}}đ</div></button></div>
+        <div class="row mb" v-if="ds.some(t => t.don.length)"><span class="grow muted small">{{st.tab==='chac' ? 'App đã tick sẵn. Lướt qua một lượt rồi bấm xác nhận.' : 'App chưa tick. Xem từng khoản, đúng thì tick.'}}</span><button class="btn sm" @click="tickHet">{{ds.filter(t => t.don.length).every(t => t.tick) ? 'Bỏ chọn hết' : 'Chọn hết'}}</button></div>
+        <Empty v-if="!ds.length" :title="'Không có khoản nào ' + NHOM[st.tab][0].toLowerCase()"/>
+        <div v-for="t in ds.slice(0, st.n)" :key="t.i" class="bk" :class="{sel: t.tick}">
+          <input type="checkbox" v-if="t.muc!=='cu'" :checked="t.tick" :disabled="!t.don.length" @change="t.tick=!t.tick" :aria-label="'Chọn khoản ' + H.money(t.tien) + 'đ ngày ' + H.date(t.ngay)">
+          <div class="gd"><b>{{H.money(t.tien)}}đ</b><span class="muted small">{{H.date(t.ngay)}}<template v-if="t.ref"> · {{t.ref}}</template></span><div class="nd">{{t.nd || '(không có nội dung)'}}</div></div>
+          <div class="dn"><span class="tag" :class="NHOM[t.muc][1]" v-if="t.ly">{{t.ly}}</span>
+            <div v-for="d in (kq.r[t.i] ? kq.r[t.i].dong : [])" class="d1"><b>{{H.first(byId[d.id].khach)}}</b> <span class="muted small">{{d.id}} · nợ {{H.money(byId[d.id].m.khachNo)}}đ · {{H.phone(byId[d.id].sdt)}}</span><div class="small" :class="d.a <= 0 ? 'do' : d.con > 0 ? 'cam' : 'xanh'">{{nhanXet(t, d)}}</div></div>
+            <div class="small cam" v-if="kq.r[t.i] && kq.r[t.i].thua > 0 && !kq.r[t.i].sai">Khách chuyển thừa {{H.money(kq.r[t.i].thua)}}đ, app sẽ ghi vào ghi chú của đơn</div></div>
+          <button class="btn sm" v-if="t.muc!=='cu'" @click="moDoi(t)">{{t.don.length ? 'Đổi đơn' : 'Chọn đơn'}}</button></div>
+        <button class="btn wide" v-if="ds.length > st.n" @click="st.n+=100">Xem thêm {{ds.length - st.n}} khoản</button>
+        <div class="abar" v-if="chon.length"><span class="grow nw"><b>{{chon.length}}</b> khoản, <b>{{H.money(tom.tien)}}đ</b></span><span class="small do" v-if="loi">Có đơn được chọn quá số tiền còn nợ</span><button class="btn pri" :disabled="loi || !!st.dang" @click="st.hoi=true">Xác nhận {{chon.length}} khoản</button></div>
+      </template>
+    </template>
+
+    <Modal v-if="st.hoi" title="Xác nhận tiền đã về" size="sm" @close="st.hoi=false"><div class="big">{{H.money(tom.tien)}}đ</div><p class="muted">{{chon.length}} khoản chuyển cho {{tom.don}} đơn</p>
+      <div class="tw mt"><table class="t"><tr v-if="tom.du"><td>Đơn đủ tiền, chốt luôn</td><td class="n b">{{tom.du}}</td></tr><tr v-if="tom.thieu"><td>Đơn còn thiếu, vẫn tính nợ phần còn lại</td><td class="n b">{{tom.thieu}}</td></tr><tr v-if="tom.coc"><td>Đơn chưa giao, ghi thành tiền cọc</td><td class="n b">{{tom.coc}}</td></tr><tr v-if="tom.thua"><td>Khách chuyển thừa, ghi vào ghi chú đơn</td><td class="n b">{{H.money(tom.thua)}}đ</td></tr></table></div>
+      <template #foot><button class="btn" @click="st.hoi=false">Xem lại</button><button class="btn pri" :disabled="!!st.dang" @click="luu">{{st.dang || 'Xác nhận'}}</button></template></Modal>
+
+    <Modal v-if="st.doi" title="Chọn đơn cho khoản này" @close="st.doi=null"><div class="big">{{H.money(st.doi.t.tien)}}đ</div><p class="muted small">{{H.date(st.doi.t.ngay)}}. {{st.doi.t.nd}}</p>
+      <label class="search mt mb"><Icon n="search"/><input type="search" v-model="st.q" placeholder="Tên, số điện thoại, mã đơn" aria-label="Tìm đơn"></label>
+      <Empty v-if="!goiY.length" title="Không có đơn nào còn nợ khớp từ khóa"/>
+      <label v-for="o in goiY" :key="o.maDon" class="bk nho" :class="{sel: st.doi.don.includes(o.maDon)}"><input type="checkbox" :checked="st.doi.don.includes(o.maDon)" @change="bat(o.maDon)"><div class="grow"><b>{{H.first(o.khach)}}</b><div class="muted small">{{o.maDon}} · {{H.phone(o.sdt)}} · {{o.m.stage==='chua_giao' ? 'chưa giao' : 'giao ' + H.day(o.ngayGiao)}}</div></div><b class="nw" :class="{xanh: o.m.khachNo===st.doi.t.tien}">{{H.money(o.m.khachNo)}}đ</b></label>
+      <template #foot><span class="grow small" v-if="st.doi.don.length">{{st.doi.don.length}} đơn, nợ {{H.money(tongDoi)}}đ<template v-if="tongDoi !== st.doi.t.tien">, {{tongDoi > st.doi.t.tien ? 'thiếu' : 'thừa'}} {{H.money(Math.abs(tongDoi - st.doi.t.tien))}}đ</template></span><button class="btn" @click="st.doi=null">Hủy</button><button class="btn pri" :disabled="!st.doi.don.length && !st.doi.dau.length" @click="xongDoi">{{st.doi.don.length || !st.doi.dau.length ? 'Dùng đơn này' : 'Bỏ khớp'}}</button></template></Modal>
+  </div>`
 };
 </script>
 
@@ -1451,9 +1862,10 @@ function subTag(s) { return s.trangThai === 'Đã xác nhận' ? 'g' : s.trangTh
   <script>
 /* ===== Kế toán: đối soát. 3 việc = 3 tab; chọn đơn xong mới hiện nút thao tác ===== */
 const FinanceView = {
+  components: { BankMatch },
   setup() {
     const M = store.boot.money, pre = takePreset();
-    const st = reactive({ tab: pre.tab || '', list: store.subs && store.orders.all, subs: store.subs || [], sel: {}, q: '', act: null, sub: null, open: null, saving: false });
+    const st = reactive({ tab: pre.tab || '', list: store.subs && store.orders.all, subs: store.subs || [], sel: {}, q: '', act: null, sub: null, open: null, saving: false, sk: false });
     async function load(force) {
       try { const [a, s] = await Promise.all([loadOrders('all', force), loadSubs()]); st.list = a; st.subs = s; if (force) st.sel = {}; store.badges.finance = pending.value.length; if (!st.tab) st.tab = pending.value.length ? 'phieu' : 'ck'; }
       catch (e) { st.list = st.list || []; st.tab = st.tab || 'ck'; }
@@ -1496,8 +1908,8 @@ const FinanceView = {
     const sumOf = (l, k) => l.reduce((s, o) => s + o.m[k], 0);
     return { st, H, store, pending, done, ck, tm, ckAll, tmAll, groups, chosen, chosenSum, all, KIND, start, run, subOrders, lech, review, load, subTag, sumOf, setTab: t => { st.tab = t; st.sel = {}; } };
   },
-  template: `<div>
-    <PageHead title="Đối soát tiền" sub="Xác nhận tiền đã thực sự về công ty"><button class="btn sq" aria-label="Tải lại" title="Tải lại" @click="load(true)"><Icon n="refresh"/></button></PageHead>
+  template: `<BankMatch v-if="st.sk && st.list" :orders="st.list" @close="st.sk=false" @done="invalidateOrders();load(true)"/><div v-else>
+    <PageHead title="Đối soát tiền" sub="Xác nhận tiền đã thực sự về công ty"><button class="btn" :disabled="!st.list" @click="st.sk=true"><Icon n="bank"/>Tải sao kê</button><button class="btn sq" aria-label="Tải lại" title="Tải lại" @click="load(true)"><Icon n="refresh"/></button></PageHead>
     <div class="nums"><button :class="{on: st.tab==='phieu'}" @click="setTab('phieu')"><div class="l">Phiếu nộp chờ xác nhận</div><div class="v" :class="{a: pending.length}">{{pending.length}} phiếu</div><div class="l">{{H.money(pending.reduce((s,x)=>s+x.tongTien,0))}}đ</div></button>
       <button :class="{on: st.tab==='ck'}" @click="setTab('ck')"><div class="l">Khách chưa trả / chờ chuyển khoản</div><div class="v">{{ckAll.length}} đơn</div><div class="l">{{H.money(sumOf(ckAll,'khachNo'))}}đ</div></button>
       <button :class="{on: st.tab==='tm'}" @click="setTab('tm')"><div class="l">Tiền mặt giao vận đang giữ</div><div class="v">{{tmAll.length}} đơn</div><div class="l">{{H.money(sumOf(tmAll,'gvGiu'))}}đ</div></button></div>
@@ -2028,7 +2440,7 @@ const PwdDialog = {
 const HELP = {
   SALE: ['Bấm "Thêm đơn". Nhập số điện thoại trước: khách cũ thì bấm "Dùng lại tên, địa chỉ".', 'Dùng các nút lọc phía trên danh sách để xem đơn chưa giao, đơn giao ngày mai hoặc đơn nợ lâu.', 'Bấm vào một đơn để xem đơn đang ở bước nào, rồi "Sửa đơn" nếu cần. Dời ngày, đổi giá hoặc hủy thì phải ghi lý do.', 'Đơn đã chốt tiền thì không đổi được số con và giá. Cần đổi thì báo quản lý.'],
   GIAO_VAN: ['Mục "Giao hàng" xếp sẵn đơn theo thứ tự đi. Đơn viền xanh là đơn tiếp theo.', 'Lên đường thì bấm "Bắt đầu đi giao" để công ty biết.', 'Giao xong bấm "Cập nhật giao", chọn khách trả thế nào, chụp ảnh, rồi bấm nút xanh ở cuối. Máy hỏi vị trí thì bấm Cho phép.', 'Chưa giao được thì chọn "Chưa giao được" và lý do.', 'Cuối ngày vào "Tiền mặt", bấm "Nộp". Tiền chỉ hết tên bạn khi kế toán xác nhận.'],
-  KE_TOAN: ['Mở "Đối soát". Xử lý phiếu nộp tiền trước: đếm tiền, nhập số thực nhận, xác nhận.', 'Tab "Khách chưa trả": tick các đơn đã thấy tiền vào tài khoản rồi bấm "CK đã về đủ".', 'Khách cọc trước: mở đơn, bấm "Sửa đơn", ghi vào ô "Khách đã cọc". Giao vận sẽ chỉ thu phần còn lại.', 'Tiền lệch hoặc trả lại phiếu thì phải ghi lý do.', 'Mục "Công nợ" xếp đơn nợ lâu nhất lên đầu, có nút gọi khách.'],
+  KE_TOAN: ['Mở "Đối soát". Xử lý phiếu nộp tiền trước: đếm tiền, nhập số thực nhận, xác nhận.', 'Tiền chuyển khoản: bấm "Tải sao kê", chọn file tải từ ngân hàng. App tự tìm đơn khớp, bạn xem lại rồi bấm xác nhận.', 'Không có file sao kê: ở tab "Khách chưa trả", tick các đơn đã thấy tiền rồi bấm "CK đã về đủ".', 'Khách cọc trước: mở đơn, bấm "Sửa đơn", ghi vào ô "Khách đã cọc". Giao vận sẽ chỉ thu phần còn lại.', 'Tiền lệch hoặc trả lại phiếu thì phải ghi lý do.', 'Mục "Công nợ" xếp đơn nợ lâu nhất lên đầu, có nút gọi khách.'],
   QUAN_LY: ['"Tổng quan" liệt kê việc cần làm. Bấm vào từng dòng để đi thẳng tới chỗ xử lý.', '"Kế hoạch giao": bấm "Thêm" ở đơn chờ, chọn người giao, rồi "Lưu kế hoạch". Giao vận thấy ngay trên điện thoại.', 'Có lứa gà mới thì vào "Đàn gà", bấm "Tạo đàn mới".', '"Báo cáo giao" có ảnh, giờ và vị trí từng lần giao. Dòng đỏ là không có vị trí.', '"Nhật ký" cho xem tổng mọi người, bấm vào một người để xem họ đã làm gì.', 'Mở một đơn rồi bấm "Hóa đơn" để in hoặc tải PDF. Tick nhiều đơn để xuất cùng lúc.', 'Nhân viên mới thì vào "Tài khoản", tạo xong bấm "Sao chép" để gửi thông tin đăng nhập.']
 };
 HELP.ADMIN = HELP.QUAN_LY;
