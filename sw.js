@@ -1,5 +1,5 @@
 /* Chạy nền trên điện thoại: giữ sẵn khung app để mở nhanh, và hiện thông báo khi app đang đóng. */
-const KHO = 'ecolar-3.7.1', KHUNG = ['./', 'vue.js', 'manifest.webmanifest', 'icon-192.png', 'badge.png'];
+const KHO = 'ecolar-3.7.2', KHUNG = ['./', 'vue.js', 'manifest.webmanifest', 'icon-192.png', 'badge.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(KHO).then(c => c.addAll(KHUNG)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(l => Promise.all(l.filter(k => k !== KHO).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
