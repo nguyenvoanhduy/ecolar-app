@@ -292,6 +292,7 @@ const store = reactive({
   preset: null,            // bộ lọc truyền sang màn hình kế tiếp (VD: Tổng quan -> Công nợ nặng)
   dirty: false,            // màn hình hiện tại có thay đổi chưa lưu
   wide: true, badges: {}, skew: 0,   // skew: giờ máy chủ trừ giờ của máy
+  ngay: 0,                 // tăng lên khi sang ngày mới, để dựng lại màn hình
   fresh: false,            // false: đang dùng thông tin mở app lưu trên máy, chưa có bản mới từ máy chủ
   subs: null,              // phiếu nộp tiền lấy lần trước
   orders: { mine: null, all: null }, ordersAt: { mine: 0, all: 0 }
@@ -404,6 +405,24 @@ async function loadOrders(scope, force) {
   store.orders[scope] = list; store.ordersAt[scope] = Date.now();
   return list;
 }
+/** App mở suốt nhiều ngày: sang ngày mới thì làm mới tất cả; bỏ app một lúc rồi quay lại thì tải lại số liệu của màn hình đang xem.
+ *  Không bao giờ làm khi đang nhập dở, đang mở hộp thoại hoặc đang có việc chạy. */
+const Back = { fn: null, ngay: '', an: 0, cham: Date.now(), LAU: 300000, NGHI: 120000 };
+function onBack(fn) { onMounted(() => { Back.fn = fn; }); onUnmounted(() => { if (Back.fn === fn) Back.fn = null; }); }
+function checkBack(vuaMo) {
+  if (!store.boot || document.visibilityState === 'hidden') return;
+  const ranh = !store.dirty && !store.loading && !document.querySelector('.modal') && navigator.onLine !== false, moi = H.today() !== Back.ngay, lau = Back.an && Date.now() - Back.an > Back.LAU;
+  if (!ranh || !(vuaMo ? moi || lau : moi && Date.now() - Back.cham > Back.NGHI)) return;
+  Back.an = 0;
+  if (!moi) { if (Back.fn) { invalidateOrders(); Back.fn(); } return; }
+  Back.ngay = H.today();
+  if (IS_APP) { location.reload(); return; }   // nhận luôn bản app mới. Trang Apps Script nằm trong khung của Google, không tự tải lại được
+  invalidateOrders(); store.orders = { mine: null, all: null }; store.subs = null; store.ngay++; boot();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') Back.an = Date.now(); else checkBack(true); });
+['pointerdown', 'keydown'].forEach(e => document.addEventListener(e, () => { Back.cham = Date.now(); }, true));
+setInterval(checkBack, 60000);
+
 let ordersGen = 0;
 /** Vừa có thay đổi: bỏ các lượt đọc đang chạy dở, vì chúng có thể đã đọc trước khi ghi */
 function bumpOrders() { ordersGen++; Object.keys(inflight).forEach(k => { if (k.includes('|orders|')) delete inflight[k]; }); }
@@ -1274,6 +1293,7 @@ const OrdersView = {
     const b = store.boot, pre = takePreset(), none = { buoc: '', dan: '', trangThai: '', tien: '', sale: '', giao: '', from: '', to: '' };
     const st = reactive({ list: store.orders[props.scope], q: '', chip: pre.chip || '', f: Object.assign({}, none, pre.buoc ? { buoc: pre.buoc } : {}), adv: !!pre.buoc, limit: 60, open: null, creating: !!pre.create, sel: {}, bill: null, by: 'id', asc: false });
     async function load(force) { try { st.list = await loadOrders(props.scope, force); } catch (e) { st.list = st.list || []; } }
+    onBack(() => load());
     onMounted(async () => { if (pre.don) st.q = pre.don; await load(); if (pre.don) st.open = st.list.find(o => o.maDon === pre.don) || null; });
     const base = computed(() => filterOrders((st.list || []).filter(o => o.m), Object.assign({ q: st.q }, st.f)));
     const chips = computed(() => ORDER_CHIPS.filter(c => !(c[0] === 'xep' && H.role() !== 'QUAN_LY' && H.role() !== 'ADMIN')).map(c => ({ k: c[0], l: c[1], n: base.value.filter(c[2]).length })).filter(c => c.n || !c.k || c.k === st.chip));
@@ -1336,8 +1356,9 @@ const DeliveryView = {
   setup() {
     const st = reactive({ date: H.today(), data: null, tab: 'cho', upd: null, view: null, busy: false });
     const D = store.boot.delivery;
-    async function load() { const d = st.date; try { const r = await api('delivery.list', { date: d }); if (d === st.date) st.data = r; } catch (e) { st.data = { routes: [], extra: [], err: e.message }; } }
-    onMounted(load); watch(() => st.date, () => { st.data = null; if (st.date) load(); });
+    async function load() { const d = st.date; try { const r = await api('delivery.list', { date: d }); if (d === st.date) st.data = r; } catch (e) { if (d === st.date && (!st.data || st.data.err)) st.data = { routes: [], extra: [], err: e.message }; }   // mất sóng: giữ danh sách đang có
+    }
+    onMounted(load); onBack(load); watch(() => st.date, () => { st.data = null; if (st.date) load(); });
     function saved() { st.upd = null; st.view = null; invalidateOrders(); load(); }
     const over = o => D.DONE.includes(o.trangThai) || D.CANCEL.includes(o.trangThai);
     // Gộp: đơn theo tuyến trước, đơn tồn/chưa xếp tuyến sau
@@ -1391,7 +1412,7 @@ const CashView = {
   setup() {
     const st = reactive({ list: null, subs: [], off: {}, note: '', ask: false, saving: false });
     async function load() { try { const [a, b] = await Promise.all([api('cash.onHand', {}), api('cash.submissions', {})]); st.list = a; st.subs = b; st.off = {}; } catch (e) { st.list = st.list || []; } }
-    onMounted(load);
+    onMounted(load); onBack(() => { if (!Object.values(st.off).some(Boolean)) load(); });   // đang bỏ chọn dở thì không tick lại
     const val = o => +o.daThu || H.due(o);
     const pick = computed(() => (st.list || []).filter(o => !st.off[o.maDon]));
     const total = computed(() => pick.value.reduce((s, o) => s + val(o), 0)), all = computed(() => (st.list || []).reduce((s, o) => s + val(o), 0));
@@ -1437,7 +1458,7 @@ const FinanceView = {
       try { const [a, s] = await Promise.all([loadOrders('all', force), loadSubs()]); st.list = a; st.subs = s; if (force) st.sel = {}; store.badges.finance = pending.value.length; if (!st.tab) st.tab = pending.value.length ? 'phieu' : 'ck'; }
       catch (e) { st.list = st.list || []; st.tab = st.tab || 'ck'; }
     }
-    onMounted(() => load());
+    onMounted(() => load()); onBack(() => load());   // không truyền force: giữ các đơn đang tick
     const CHO = 'Chờ KT xác nhận';
     const pending = computed(() => st.subs.filter(s => s.trangThai === CHO)), done = computed(() => st.subs.filter(s => s.trangThai !== CHO).slice(0, 50));
     if (st.list && !st.tab) st.tab = pending.value.length ? 'phieu' : 'ck';   // có danh sách lần trước thì hiện ngay, cập nhật sau
@@ -1535,7 +1556,7 @@ const DebtView = {
     const b = store.boot, pre = takePreset();
     const st = reactive({ list: store.orders.all, level: pre.level || '', by: 'sale', pick: '', q: '', open: null });
     async function load(force) { try { st.list = await loadOrders('all', force); } catch (e) { st.list = st.list || []; } }
-    onMounted(() => load());
+    onMounted(() => load()); onBack(() => load());
     const all = computed(() => (st.list || []).filter(o => H.owed(o) > 0));
     const sum = l => l.reduce((s, o) => s + o.m.chuaVe, 0);
     const lv = computed(() => ['', 'ok', 'nhe', 'nang'].map(k => { const l = all.value.filter(o => !k || o.m.level === k); return { k, n: l.length, t: sum(l), l: { '': 'Tất cả', nang: 'Từ ' + b.settings.canhBaoNang + ' ngày', nhe: b.settings.canhBaoNhe + ' đến ' + (b.settings.canhBaoNang - 1) + ' ngày', ok: 'Dưới ' + b.settings.canhBaoNhe + ' ngày' }[k] }; }));
@@ -1576,7 +1597,7 @@ const StatsView = {
     const MET = { dt: ['Doanh thu', o => +o.amount || 0, n => H.short(n), axisMoney], don: ['Số đơn', () => 1, n => H.money(n) + ' đơn', H.num1], con: ['Số con', o => +o.qty || 0, n => H.money(n) + ' con', H.num1] };
     const st = reactive({ list: store.orders[sale ? 'mine' : 'all'], r: 'thang', from: RANGES[0][2], to: RANGES[0][3], basis: 'ngayGiao', dan: '', dim: 'dan', met: 'dt' });
     async function load(force) { try { st.list = await loadOrders(sale ? 'mine' : 'all', force); } catch (e) { st.list = st.list || []; } }
-    onMounted(() => load());
+    onMounted(() => load()); onBack(() => load());
     function range(r) { st.r = r[0]; st.from = r[2]; st.to = r[3]; }
     const pick = (from, to) => (st.list || []).filter(o => { const d = o[st.basis]; return o.m && (!st.dan || o.dan === st.dan) && (!from || (d && d >= from)) && (!to || (d && d <= to)); });
     const rows = computed(() => pick(st.from, st.to)), live = computed(() => rows.value.filter(o => o.m.stage !== 'huy'));
@@ -1635,7 +1656,7 @@ const DashView = {
   setup() {
     const b = store.boot, st = reactive({ list: store.subs && store.orders.all, subs: store.subs || [], u: 'ngay' });
     async function load(force) { try { const [a, s] = await Promise.all([loadOrders('all', force), loadSubs({ silent: true })]); st.list = a; st.subs = s; store.badges.finance = s.filter(x => x.trangThai === 'Chờ KT xác nhận').length; } catch (e) { st.list = st.list || []; } }
-    onMounted(() => load());
+    onMounted(() => load()); onBack(() => load());
     const L = computed(() => (st.list || []).filter(o => o.m && o.m.stage !== 'huy'));
     const n = f => L.value.filter(f).length, t = H.today(), tm = H.addDays(t, 1), m0 = t.slice(0, 8) + '01', p1 = H.addDays(m0, -1), pm0 = p1.slice(0, 8) + '01', pTo = H.addDays(pm0, +t.slice(8) - 1) > p1 ? p1 : H.addDays(pm0, +t.slice(8) - 1);
     const giao = o => o.m.stage !== 'chua_giao';
@@ -1706,7 +1727,7 @@ const PlanView = {
         st.grp = p.candidates.some(c => c.nhom === 'dung_ngay') ? 'dung_ngay' : '';
       } catch (e) { if (loaded && loaded !== st.date) { back = true; st.date = loaded; } else st.routes = st.routes || []; }
     }
-    onMounted(load);
+    onMounted(load); onBack(load);
     watch(() => st.date, (v, old) => {
       if (back) { back = false; return; }
       if (!v || (store.dirty && !confirm('Kế hoạch chưa lưu. Bỏ thay đổi để xem ngày khác?'))) { back = true; st.date = old; return; }
@@ -1883,7 +1904,7 @@ const ReportView = {
   setup() {
     const t = H.today(), st = reactive({ from: t, to: t, giao: '', bad: false, list: null, open: null, n: 24 });
     async function load() { const k = st.from + st.to; try { const r = await api('report.list', { from: st.from, to: st.to }); if (k === st.from + st.to) { st.list = r; st.n = 24; } } catch (e) { st.list = st.list || []; } }
-    onMounted(load); watch(() => [st.from, st.to], load);
+    onMounted(load); onBack(load); watch(() => [st.from, st.to], load);
     const QUICK = [['Hôm nay', t, t], ['Hôm qua', H.addDays(t, -1), H.addDays(t, -1)], ['7 ngày qua', H.addDays(t, -6), t], ['30 ngày qua', H.addDays(t, -29), t]];
     const base = computed(() => (st.list || []).filter(r => !st.giao || r.nguoiGiao === st.giao)), rows = computed(() => base.value.filter(r => !st.bad || !r.map)), names = computed(() => [...new Set((st.list || []).map(r => r.nguoiGiao))].sort());
     watch(() => rows.value.slice(0, st.n).map(r => r.anh.join()).join(), () => loadPhotos([].concat(...rows.value.slice(0, st.n).map(r => r.anh))));
@@ -2040,7 +2061,7 @@ const Shell = {
       <button class="nv bell" @click="openNotes"><Icon n="bell"/>Thông báo<span class="cnt" v-if="unread">{{unread}}</span></button>
       <div class="me"><div class="n"><b>{{u.hoTen || u.username}}</b><small>{{u.roleLabel}}</small></div><button class="nv" @click="st.help=true"><Icon n="help"/>Hướng dẫn</button><button class="nv" @click="st.pwd=true"><Icon n="key"/>Đổi mật khẩu</button><button class="nv" @click="quit"><Icon n="out"/>Đăng xuất</button></div></nav>
     <header class="top"><img class="logo" :src="LOGO" alt="Ecolar"><span class="grow"></span><button class="btn link sq bell" :aria-label="'Thông báo' + (unread ? ', ' + unread + ' chưa đọc' : '')" @click="openNotes"><Icon n="bell"/><span class="cnt" v-if="unread">{{unread}}</span></button><button class="btn link sq" aria-label="Tài khoản và mục khác" @click="st.more=true"><Icon n="users"/></button></header>
-    <main class="main" :key="store.view"><PhoneSetup brief/>
+    <main class="main" :key="store.view + store.ngay"><PhoneSetup brief/>
       <template v-if="!store.fresh && ['settings','flocks'].includes(store.view)"><Empty v-if="store.bootErr" icon="alert" title="Không tải được dữ liệu">{{store.bootErr}}<div class="row mt" style="justify-content:center"><button class="btn pri" @click="boot()">Thử lại</button></div></Empty><Skeleton v-else/></template>
       <DashView v-else-if="store.view==='dash'"/><OrdersView v-else-if="store.view==='orders'" scope="all" title="Đơn hàng"/>
       <OrdersView v-else-if="store.view==='mine'" scope="mine" :title="u.role==='GIAO_VAN' ? 'Đơn được phân cho tôi' : 'Đơn của tôi'"/><OrdersView v-else-if="store.view==='all'" scope="all" title="Tổng đơn" sub="Đơn của mọi sale. Bạn chỉ sửa được đơn của mình."/>
@@ -2061,7 +2082,7 @@ function setBoot(b, ms) {
   store.skew = b.now ? b.now + ms / 2 - Date.now() : 0;
   const k = x => [x.user.username, x.user.role, x.user.sheetName].join('|'), first = !store.boot;
   if (first || k(store.boot) !== k(b)) store.boot = b; else Object.assign(store.boot, b);   // giữ nguyên màn hình đang mở
-  store.fresh = true;
+  store.fresh = true; if (!Back.ngay) Back.ngay = H.today();
   try { localStorage.setItem('ecolar_mo', JSON.stringify({ tk: store.token.slice(-12), v: MO_V, skew: store.skew, b })); } catch (e) {}
   if (first) { pollNotes(true); fromPush(); }
 }
@@ -2079,6 +2100,7 @@ function openSaved() {
 async function boot() {
   if (!store.token) return;
   store.bootErr = '';
+  if (!Back.ngay) Back.ngay = H.today();
   if (!store.boot) openSaved();
   try { const t = Date.now(), b = await api('me', {}, { silent: true }); setBoot(b, Date.now() - t); }
   catch (e) { if (e.code === 'AUTH') return; store.bootErr = e.message || String(e); if (store.boot) toast(store.bootErr, 'err'); }
