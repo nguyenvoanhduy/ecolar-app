@@ -7,6 +7,7 @@
   <title>Ecolar – Quản lý đơn gà</title>
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://script.google.com https://script.googleusercontent.com; frame-src 'self' blob: data:; object-src 'none'">
   <meta name="robots" content="noindex"><meta name="theme-color" content="#ffffff"><meta name="apple-mobile-web-app-title" content="Ecolar">
+  <link rel="preconnect" href="https://script.google.com" crossorigin><link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-ios.png">
   <script src="vue.js"></script><script>const API_URL = "https://script.google.com/macros/s/AKfycbyRYAl0BilC5TjTzB_cHn_hjV1kpl9aAEEVFRki_HJ4xrlMf_8CoV6pUt0QS7hWd5zN-w/exec";</script>
   <style>
@@ -291,6 +292,8 @@ const store = reactive({
   preset: null,            // bộ lọc truyền sang màn hình kế tiếp (VD: Tổng quan -> Công nợ nặng)
   dirty: false,            // màn hình hiện tại có thay đổi chưa lưu
   wide: true, badges: {}, skew: 0,   // skew: giờ máy chủ trừ giờ của máy
+  fresh: false,            // false: đang dùng thông tin mở app lưu trên máy, chưa có bản mới từ máy chủ
+  subs: null,              // phiếu nộp tiền lấy lần trước
   orders: { mine: null, all: null }, ordersAt: { mine: 0, all: 0 }
 });
 (function () {
@@ -338,7 +341,7 @@ function readCall(token, action, payload) {
 const inflight = {};
 function api(action, payload, opts) {
   const k = store.token + '|' + action + '|' + JSON.stringify(payload || {});
-  if (!inflight[k]) inflight[k] = apiOnce(action, payload, opts).finally(() => { delete inflight[k]; });
+  if (!inflight[k]) { const p = inflight[k] = apiOnce(action, payload, opts).finally(() => { if (inflight[k] === p) delete inflight[k]; }); }
   return inflight[k];
 }
 async function apiOnce(action, payload, opts) {
@@ -346,6 +349,7 @@ async function apiOnce(action, payload, opts) {
   store.loading++;
   try {
     const r = await (READS.includes(action) ? readCall : rawCall)(store.token, action, payload || {});
+    if (r && r.ok) localStorage.setItem('ecolar_luc', Date.now());
     if (!r || !r.ok) { const e = new Error(r ? r.error : 'Không có phản hồi từ máy chủ'); e.code = r && r.code; throw e; }
     return r.data;
   } catch (e) {
@@ -376,9 +380,9 @@ function logout(expired) {
   if (!expired && store.token) { const tk = store.token; Promise.all([flushViews(), IS_APP && localStorage.getItem('ecolar_push') ? Push.off(tk) : 0]).then(() => rawCall(tk, 'logout', {})).catch(() => {}); }
   resetNotes();
   views = []; Object.keys(seen).forEach(k => delete seen[k]); Object.keys(photoCache).forEach(k => delete photoCache[k]);
-  store.token = ''; store.boot = null; store.dirty = false; store.badges = {};
-  store.orders = { mine: null, all: null };
-  localStorage.removeItem('ecolar_token');
+  store.token = ''; store.boot = null; store.fresh = false; store.dirty = false; store.badges = {}; store.subs = null;
+  store.orders = { mine: null, all: null }; store.ordersAt = { mine: 0, all: 0 };
+  ['ecolar_token', 'ecolar_mo', 'ecolar_luc'].forEach(k => localStorage.removeItem(k));
   if (expired) toast('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.', 'err');
 }
 
@@ -395,12 +399,18 @@ function takePreset() { const p = store.preset || {}; store.preset = null; retur
 async function loadOrders(scope, force) {
   scope = scope || 'mine';
   if (!force && store.orders[scope] && Date.now() - store.ordersAt[scope] < 60000) return store.orders[scope];
-  const list = await api('orders', { scope });
+  const lan = ordersGen, list = await api('orders', { scope });
+  if (lan !== ordersGen) return loadOrders(scope, true);   // có đơn vừa sửa trong lúc chờ: danh sách này đã cũ
   store.orders[scope] = list; store.ordersAt[scope] = Date.now();
   return list;
 }
-function invalidateOrders() { store.ordersAt = { mine: 0, all: 0 }; }
+let ordersGen = 0;
+/** Vừa có thay đổi: bỏ các lượt đọc đang chạy dở, vì chúng có thể đã đọc trước khi ghi */
+function bumpOrders() { ordersGen++; Object.keys(inflight).forEach(k => { if (k.includes('|orders|')) delete inflight[k]; }); }
+function invalidateOrders() { bumpOrders(); store.ordersAt = { mine: 0, all: 0 }; }
+async function loadSubs(opts) { return (store.subs = await api('cash.submissions', {}, opts)); }
 function replaceOrder(o) {
+  bumpOrders();
   ['mine', 'all'].forEach(s => {
     const l = store.orders[s]; if (!l) return;
     const i = l.findIndex(x => x.maDon === o.maDon);
@@ -1262,7 +1272,7 @@ const OrdersView = {
   props: ['scope', 'title', 'sub'],
   setup(props) {
     const b = store.boot, pre = takePreset(), none = { buoc: '', dan: '', trangThai: '', tien: '', sale: '', giao: '', from: '', to: '' };
-    const st = reactive({ list: null, q: '', chip: pre.chip || '', f: Object.assign({}, none, pre.buoc ? { buoc: pre.buoc } : {}), adv: !!pre.buoc, limit: 60, open: null, creating: !!pre.create, sel: {}, bill: null, by: 'id', asc: false });
+    const st = reactive({ list: store.orders[props.scope], q: '', chip: pre.chip || '', f: Object.assign({}, none, pre.buoc ? { buoc: pre.buoc } : {}), adv: !!pre.buoc, limit: 60, open: null, creating: !!pre.create, sel: {}, bill: null, by: 'id', asc: false });
     async function load(force) { try { st.list = await loadOrders(props.scope, force); } catch (e) { st.list = st.list || []; } }
     onMounted(async () => { if (pre.don) st.q = pre.don; await load(); if (pre.don) st.open = st.list.find(o => o.maDon === pre.don) || null; });
     const base = computed(() => filterOrders((st.list || []).filter(o => o.m), Object.assign({ q: st.q }, st.f)));
@@ -1422,14 +1432,15 @@ function subTag(s) { return s.trangThai === 'Đã xác nhận' ? 'g' : s.trangTh
 const FinanceView = {
   setup() {
     const M = store.boot.money, pre = takePreset();
-    const st = reactive({ tab: pre.tab || '', list: null, subs: [], sel: {}, q: '', act: null, sub: null, open: null, saving: false });
+    const st = reactive({ tab: pre.tab || '', list: store.subs && store.orders.all, subs: store.subs || [], sel: {}, q: '', act: null, sub: null, open: null, saving: false });
     async function load(force) {
-      try { const [a, s] = await Promise.all([loadOrders('all', force), api('cash.submissions', {})]); st.list = a; st.subs = s; st.sel = {}; store.badges.finance = pending.value.length; if (!st.tab) st.tab = pending.value.length ? 'phieu' : 'ck'; }
+      try { const [a, s] = await Promise.all([loadOrders('all', force), loadSubs()]); st.list = a; st.subs = s; if (force) st.sel = {}; store.badges.finance = pending.value.length; if (!st.tab) st.tab = pending.value.length ? 'phieu' : 'ck'; }
       catch (e) { st.list = st.list || []; st.tab = st.tab || 'ck'; }
     }
     onMounted(() => load());
     const CHO = 'Chờ KT xác nhận';
     const pending = computed(() => st.subs.filter(s => s.trangThai === CHO)), done = computed(() => st.subs.filter(s => s.trangThai !== CHO).slice(0, 50));
+    if (st.list && !st.tab) st.tab = pending.value.length ? 'phieu' : 'ck';   // có danh sách lần trước thì hiện ngay, cập nhật sau
     const src = computed(() => (st.list || []).filter(o => o.m));
     const ckAll = computed(() => src.value.filter(o => o.m.stage === 'cho_tien' && ([M.CHO_CK, M.CK_THIEU, M.NHA_XE, M.CHUA_THU].includes(o.trangThaiTien) || (o.trangThaiTien === M.MOT_PHAN && !o.m.gvGiu))));
     const tmAll = computed(() => src.value.filter(o => o.m.gvGiu > 0 && o.m.stage !== 'huy'));
@@ -1522,7 +1533,7 @@ const FinanceView = {
 const DebtView = {
   setup() {
     const b = store.boot, pre = takePreset();
-    const st = reactive({ list: null, level: pre.level || '', by: 'sale', pick: '', q: '', open: null });
+    const st = reactive({ list: store.orders.all, level: pre.level || '', by: 'sale', pick: '', q: '', open: null });
     async function load(force) { try { st.list = await loadOrders('all', force); } catch (e) { st.list = st.list || []; } }
     onMounted(() => load());
     const all = computed(() => (st.list || []).filter(o => H.owed(o) > 0));
@@ -1563,7 +1574,7 @@ const StatsView = {
     const RANGES = [['thang', 'Tháng này', m0, H.addDays(H.addDays(m0, 32).slice(0, 8) + '01', -1)], ['truoc', 'Tháng trước', p1.slice(0, 8) + '01', p1], ['tuan', '7 ngày qua', H.addDays(t, -6), t], ['quy', '90 ngày qua', H.addDays(t, -89), t], ['het', 'Toàn thời gian', '', '']];
     const DIM = [['dan', 'Đàn', o => o.dan], ['sale', 'Sale', o => o.sale], ['nguon', 'Nguồn khách', o => o.nguon], ['tinh', 'Tỉnh', o => o.tinh], ['giao', 'Người giao', o => o.nguoiGiao], ['tt', 'Trạng thái giao', o => o.trangThai], ['thang', 'Tháng', o => { const d = o[st.basis] || ''; return d ? d.slice(5, 7) + '/' + d.slice(0, 4) : ''; }]].filter(d => !(sale && d[0] === 'sale'));
     const MET = { dt: ['Doanh thu', o => +o.amount || 0, n => H.short(n), axisMoney], don: ['Số đơn', () => 1, n => H.money(n) + ' đơn', H.num1], con: ['Số con', o => +o.qty || 0, n => H.money(n) + ' con', H.num1] };
-    const st = reactive({ list: null, r: 'thang', from: RANGES[0][2], to: RANGES[0][3], basis: 'ngayGiao', dan: '', dim: 'dan', met: 'dt' });
+    const st = reactive({ list: store.orders[sale ? 'mine' : 'all'], r: 'thang', from: RANGES[0][2], to: RANGES[0][3], basis: 'ngayGiao', dan: '', dim: 'dan', met: 'dt' });
     async function load(force) { try { st.list = await loadOrders(sale ? 'mine' : 'all', force); } catch (e) { st.list = st.list || []; } }
     onMounted(() => load());
     function range(r) { st.r = r[0]; st.from = r[2]; st.to = r[3]; }
@@ -1622,8 +1633,8 @@ const StatsView = {
 /* ===== Tổng quan của quản lý: số liệu, việc cần làm, biểu đồ ===== */
 const DashView = {
   setup() {
-    const b = store.boot, st = reactive({ list: null, subs: [], u: 'ngay' });
-    async function load(force) { try { const [a, s] = await Promise.all([loadOrders('all', force), api('cash.submissions', {}, { silent: true })]); st.list = a; st.subs = s; store.badges.finance = s.filter(x => x.trangThai === 'Chờ KT xác nhận').length; } catch (e) { st.list = st.list || []; } }
+    const b = store.boot, st = reactive({ list: store.subs && store.orders.all, subs: store.subs || [], u: 'ngay' });
+    async function load(force) { try { const [a, s] = await Promise.all([loadOrders('all', force), loadSubs({ silent: true })]); st.list = a; st.subs = s; store.badges.finance = s.filter(x => x.trangThai === 'Chờ KT xác nhận').length; } catch (e) { st.list = st.list || []; } }
     onMounted(() => load());
     const L = computed(() => (st.list || []).filter(o => o.m && o.m.stage !== 'huy'));
     const n = f => L.value.filter(f).length, t = H.today(), tm = H.addDays(t, 1), m0 = t.slice(0, 8) + '01', p1 = H.addDays(m0, -1), pm0 = p1.slice(0, 8) + '01', pTo = H.addDays(pm0, +t.slice(8) - 1) > p1 ? p1 : H.addDays(pm0, +t.slice(8) - 1);
@@ -1964,7 +1975,8 @@ const LoginView = {
         const r = await rawCall('', 'login', { username: st.u.trim(), password: st.p, device: H.device() });
         if (!r.ok) throw new Error(r.error);
         store.token = r.data.token; localStorage.setItem('ecolar_token', r.data.token); localStorage.setItem('ecolar_user', st.u.trim());
-        await boot(); Push.again();
+        if (r.data.boot) setBoot(r.data.boot, 0); else await boot();
+        Push.again();
       } catch (e) { st.err = e.message || String(e); } finally { st.busy = false; }
     }
     return { st, login, LOGO };
@@ -2016,9 +2028,11 @@ const Shell = {
     if (store.view) track('Mở màn hình', '', V[store.view][0]);
     const bottom = flat.length > 4 ? flat.slice(0, 4) : flat, rest = flat.slice(bottom.length);
     // Sang tháng mới thì thêm dòng vào tab TỔNG HỢP; chạy ngầm, không bắt người dùng chờ
-    if (['ADMIN', 'QUAN_LY', 'KE_TOAN'].includes(u.role)) rawCall(store.token, 'summary.refresh', {}).catch(() => {});
+    if (['ADMIN', 'QUAN_LY', 'KE_TOAN'].includes(u.role) && localStorage.getItem('ecolar_tonghop') !== H.today()) {
+      const tk = store.token, ngay = H.today(); setTimeout(() => { if (tk === store.token) rawCall(tk, 'summary.refresh', {}).then(r => { if (r.ok) localStorage.setItem('ecolar_tonghop', ngay); }).catch(() => {}); }, 8000);   // nhường đường cho màn hình đầu tiên
+    }
     if (!localStorage.getItem('ecolar_help_' + u.role)) { st.help = true; localStorage.setItem('ecolar_help_' + u.role, '1'); }
-    return { LOGO, Noti, unread, openNotes, store, st, u, groups, bottom, rest, V, HELP, H, open: v => { if (go(v)) st.more = false; }, quit: () => { if (!store.dirty || confirm('Bạn có thay đổi chưa lưu. Vẫn đăng xuất?')) logout(false); } };
+    return { boot, LOGO, Noti, unread, openNotes, store, st, u, groups, bottom, rest, V, HELP, H, open: v => { if (go(v)) st.more = false; }, quit: () => { if (!store.dirty || confirm('Bạn có thay đổi chưa lưu. Vẫn đăng xuất?')) logout(false); } };
   },
   template: `<div>
     <nav class="side" aria-label="Menu chính"><img class="logo" :src="LOGO" alt="Ecolar">
@@ -2027,7 +2041,8 @@ const Shell = {
       <div class="me"><div class="n"><b>{{u.hoTen || u.username}}</b><small>{{u.roleLabel}}</small></div><button class="nv" @click="st.help=true"><Icon n="help"/>Hướng dẫn</button><button class="nv" @click="st.pwd=true"><Icon n="key"/>Đổi mật khẩu</button><button class="nv" @click="quit"><Icon n="out"/>Đăng xuất</button></div></nav>
     <header class="top"><img class="logo" :src="LOGO" alt="Ecolar"><span class="grow"></span><button class="btn link sq bell" :aria-label="'Thông báo' + (unread ? ', ' + unread + ' chưa đọc' : '')" @click="openNotes"><Icon n="bell"/><span class="cnt" v-if="unread">{{unread}}</span></button><button class="btn link sq" aria-label="Tài khoản và mục khác" @click="st.more=true"><Icon n="users"/></button></header>
     <main class="main" :key="store.view"><PhoneSetup brief/>
-      <DashView v-if="store.view==='dash'"/><OrdersView v-else-if="store.view==='orders'" scope="all" title="Đơn hàng"/>
+      <template v-if="!store.fresh && ['settings','flocks'].includes(store.view)"><Empty v-if="store.bootErr" icon="alert" title="Không tải được dữ liệu">{{store.bootErr}}<div class="row mt" style="justify-content:center"><button class="btn pri" @click="boot()">Thử lại</button></div></Empty><Skeleton v-else/></template>
+      <DashView v-else-if="store.view==='dash'"/><OrdersView v-else-if="store.view==='orders'" scope="all" title="Đơn hàng"/>
       <OrdersView v-else-if="store.view==='mine'" scope="mine" :title="u.role==='GIAO_VAN' ? 'Đơn được phân cho tôi' : 'Đơn của tôi'"/><OrdersView v-else-if="store.view==='all'" scope="all" title="Tổng đơn" sub="Đơn của mọi sale. Bạn chỉ sửa được đơn của mình."/>
       <DeliveryView v-else-if="store.view==='deliv'"/><CashView v-else-if="store.view==='cash'"/><FinanceView v-else-if="store.view==='finance'"/><DebtView v-else-if="store.view==='debt'"/><StatsView v-else-if="store.view==='stats'"/>
       <PlanView v-else-if="store.view==='plan'"/><FlocksView v-else-if="store.view==='flocks'"/><UsersView v-else-if="store.view==='users'"/><SettingsView v-else-if="store.view==='settings'"/><LogView v-else-if="store.view==='log'"/><ReportView v-else-if="store.view==='report'"/></main>
@@ -2041,11 +2056,34 @@ const Shell = {
     <PwdDialog v-if="st.pwd" @close="st.pwd=false"/></div>`
 };
 
+/** Nhận thông tin mở app từ máy chủ (ms: thời gian đi về) và giữ một bản trên máy cho lần mở sau */
+function setBoot(b, ms) {
+  store.skew = b.now ? b.now + ms / 2 - Date.now() : 0;
+  const k = x => [x.user.username, x.user.role, x.user.sheetName].join('|'), first = !store.boot;
+  if (first || k(store.boot) !== k(b)) store.boot = b; else Object.assign(store.boot, b);   // giữ nguyên màn hình đang mở
+  store.fresh = true;
+  try { localStorage.setItem('ecolar_mo', JSON.stringify({ tk: store.token.slice(-12), v: MO_V, skew: store.skew, b })); } catch (e) {}
+  if (first) { pollNotes(true); fromPush(); }
+}
+const MO_V = 1;   // tăng lên khi đổi cấu trúc của 'me'
+const PHIEN_MAX = 21600000;   // phiên đăng nhập không bao giờ dài hơn 6 giờ kể từ lần dùng cuối
+
+/** Lần mở trước còn trong phiên thì hiện khung app ngay bằng bản lưu trên máy. Không lưu đơn hàng, chỉ có tên nhân viên và cài đặt. */
+function openSaved() {
+  try {
+    const x = JSON.parse(localStorage.getItem('ecolar_mo') || 'null'), luc = +localStorage.getItem('ecolar_luc') || 0;
+    if (!x || x.v !== MO_V || x.tk !== store.token.slice(-12)) return;
+    if (Math.abs(Date.now() - luc) > Math.min(PHIEN_MAX, (+x.b.settings.phienDangNhapGio || 6) * 3600000)) return;
+    store.skew = x.skew; store.boot = x.b; pollNotes(true); fromPush();
+  } catch (e) {}
+}
+
 async function boot() {
   if (!store.token) return;
   store.bootErr = '';
-  try { const t = Date.now(), b = await api('me', {}, { silent: true }); store.skew = b.now ? b.now - (t + Date.now()) / 2 : 0; store.boot = b; pollNotes(true); fromPush(); }
-  catch (e) { if (e.code !== 'AUTH') store.bootErr = e.message || String(e); }
+  if (!store.boot) openSaved();
+  try { const t = Date.now(), b = await api('me', {}, { silent: true }); setBoot(b, Date.now() - t); }
+  catch (e) { if (e.code === 'AUTH') return; store.bootErr = e.message || String(e); if (store.boot) toast(store.bootErr, 'err'); }
 }
 
 /** App được mở từ một thông báo: tới thẳng đơn đó rồi xóa phần đuôi trên link */
@@ -2060,7 +2098,7 @@ const Root = {
   components: { LoginView, Shell },
   setup() { onMounted(boot); return { store, boot, logout }; },
   template: `<div><div class="loading" v-if="store.loading"></div>
-    <Shell v-if="store.boot"/><LoginView v-else-if="!store.token"/>
+    <Shell v-if="store.boot" :key="store.boot.user.username + store.boot.user.role + store.boot.user.sheetName"/><LoginView v-else-if="!store.token"/>
     <Empty v-else-if="store.bootErr" icon="alert" title="Không tải được dữ liệu">{{store.bootErr}}<div class="row mt" style="justify-content:center"><button class="btn pri" @click="boot()">Thử lại</button><button class="btn" @click="logout()">Đăng xuất</button></div></Empty>
     <div v-else class="empty">Đang tải…</div>
     <div class="toasts" aria-live="polite"><div v-for="t in store.toasts" :key="t.id" class="toast" :class="t.type">{{t.msg}}</div></div></div>`
