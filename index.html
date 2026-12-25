@@ -349,10 +349,10 @@ async function apiOnce(action, payload, opts) {
   store.loading++;
   try {
     const r = await (READS.includes(action) ? readCall : rawCall)(store.token, action, payload || {});
-    if (r && r.ok) localStorage.setItem('ecolar_luc', Date.now());
     if (!r || !r.ok) { const e = new Error(r ? r.error : 'Không có phản hồi từ máy chủ'); e.code = r && r.code; throw e; }
     return r.data;
   } catch (e) {
+    if (e.code === 'ROLE' && store.boot) boot();   // vừa được đổi vai trò: lấy lại menu đúng
     if (e.code === 'AUTH') logout(true);
     else if (!opts.silent) toast(e.message || String(e), 'err');
     throw e;
@@ -382,8 +382,8 @@ function logout(expired) {
   views = []; Object.keys(seen).forEach(k => delete seen[k]); Object.keys(photoCache).forEach(k => delete photoCache[k]);
   store.token = ''; store.boot = null; store.fresh = false; store.dirty = false; store.badges = {}; store.subs = null;
   store.orders = { mine: null, all: null }; store.ordersAt = { mine: 0, all: 0 };
-  ['ecolar_token', 'ecolar_mo', 'ecolar_luc'].forEach(k => localStorage.removeItem(k));
-  if (expired) toast('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.', 'err');
+  ['ecolar_token', 'ecolar_mo'].forEach(k => localStorage.removeItem(k));
+  if (expired) toast('Bạn cần đăng nhập lại: tài khoản vừa đổi mật khẩu, bị khóa hoặc đã đăng xuất.', 'err');
 }
 
 /** Chuyển màn hình; hỏi lại nếu còn thay đổi chưa lưu */
@@ -1856,7 +1856,7 @@ const SettingsView = {
     const b = store.boot, st = reactive({ tab: 'chung', s: Object.assign({}, b.settings), k: 'sale', text: '', saving: false, kt: null, checking: false });
     const LISTS = [['sale', 'Sale bán'], ['nguoiGiao', 'Người giao'], ['phuongTien', 'Phương tiện'], ['diemXuatPhat', 'Điểm xuất phát'], ['nguon', 'Nguồn khách'], ['tuoi', 'Độ tuổi'], ['ptThanhToan', 'Cách thanh toán'], ['nguoiThu', 'Người thu'], ['trangThai', 'Trạng thái giao']];
     const GROUPS = [['Công nợ', [['canhBaoNhe', 'Cảnh báo vàng sau (ngày)', 'num'], ['canhBaoNang', 'Cảnh báo đỏ sau (ngày)', 'num'], ['theoDoiCongNoTuNgay', 'Theo dõi công nợ từ ngày (dd/MM/yyyy)']]],
-      ['Bản in kế hoạch giao', [['tenCongTy', 'Tên công ty'], ['diaDiem', 'Địa điểm'], ['soHieu', 'Số hiệu biểu mẫu'], ['hieuLuc', 'Ngày hiệu lực'], ['slogan', 'Dòng chân trang'], ['logoUrl', 'Link logo khác (trống: logo Ecolar)'], ['diemXuatPhatMacDinh', 'Điểm xuất phát mặc định']]], ['Hóa đơn bán hàng', [['tenHang', 'Tên hàng'], ['diaChiCongTy', 'Địa chỉ công ty'], ['dienThoaiCongTy', 'Điện thoại'], ['maSoThue', 'Mã số thuế'], ['nganHang', 'Ngân hàng'], ['soTaiKhoan', 'Số tài khoản'], ['chuTaiKhoan', 'Chủ tài khoản']]], ['Báo cáo giao hàng', [['batBuocAnh', 'Giao vận phải chụp ảnh, gửi vị trí', 'yn']]], ['App trên điện thoại', [['linkApp', 'Link app cài được (để nhân viên nhận thông báo)']]], ['Đăng nhập', [['phienDangNhapGio', 'Tự đăng xuất sau (giờ, tối đa 6)', 'num']]]];
+      ['Bản in kế hoạch giao', [['tenCongTy', 'Tên công ty'], ['diaDiem', 'Địa điểm'], ['soHieu', 'Số hiệu biểu mẫu'], ['hieuLuc', 'Ngày hiệu lực'], ['slogan', 'Dòng chân trang'], ['logoUrl', 'Link logo khác (trống: logo Ecolar)'], ['diemXuatPhatMacDinh', 'Điểm xuất phát mặc định']]], ['Hóa đơn bán hàng', [['tenHang', 'Tên hàng'], ['diaChiCongTy', 'Địa chỉ công ty'], ['dienThoaiCongTy', 'Điện thoại'], ['maSoThue', 'Mã số thuế'], ['nganHang', 'Ngân hàng'], ['soTaiKhoan', 'Số tài khoản'], ['chuTaiKhoan', 'Chủ tài khoản']]], ['Báo cáo giao hàng', [['batBuocAnh', 'Giao vận phải chụp ảnh, gửi vị trí', 'yn']]], ['App trên điện thoại', [['linkApp', 'Link app cài được (để nhân viên nhận thông báo)']]]];
     const orig = () => (b.catalogs[st.k] || []).join('\n');
     const sync = () => { st.text = orig(); store.dirty = false; }; sync();
     function pick(k) { if (st.text !== orig() && !confirm('Danh sách chưa lưu. Bỏ thay đổi?')) return; st.k = k; sync(); }
@@ -1976,7 +1976,7 @@ const LoginView = {
         if (!r.ok) throw new Error(r.error);
         store.token = r.data.token; localStorage.setItem('ecolar_token', r.data.token); localStorage.setItem('ecolar_user', st.u.trim());
         if (r.data.boot) setBoot(r.data.boot, 0); else await boot();
-        Push.again();
+        Push.again(); if (IS_APP && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});   // xin trình duyệt đừng tự xóa đăng nhập
       } catch (e) { st.err = e.message || String(e); } finally { st.busy = false; }
     }
     return { st, login, LOGO };
@@ -2066,14 +2066,12 @@ function setBoot(b, ms) {
   if (first) { pollNotes(true); fromPush(); }
 }
 const MO_V = 1;   // tăng lên khi đổi cấu trúc của 'me'
-const PHIEN_MAX = 21600000;   // phiên đăng nhập không bao giờ dài hơn 6 giờ kể từ lần dùng cuối
 
-/** Lần mở trước còn trong phiên thì hiện khung app ngay bằng bản lưu trên máy. Không lưu đơn hàng, chỉ có tên nhân viên và cài đặt. */
+/** Máy đã đăng nhập thì hiện khung app ngay bằng bản lưu trên máy. Không lưu đơn hàng, chỉ có tên nhân viên và cài đặt. */
 function openSaved() {
   try {
-    const x = JSON.parse(localStorage.getItem('ecolar_mo') || 'null'), luc = +localStorage.getItem('ecolar_luc') || 0;
+    const x = JSON.parse(localStorage.getItem('ecolar_mo') || 'null');
     if (!x || x.v !== MO_V || x.tk !== store.token.slice(-12)) return;
-    if (Math.abs(Date.now() - luc) > Math.min(PHIEN_MAX, (+x.b.settings.phienDangNhapGio || 6) * 3600000)) return;
     store.skew = x.skew; store.boot = x.b; pollNotes(true); fromPush();
   } catch (e) {}
 }
