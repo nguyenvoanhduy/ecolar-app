@@ -767,23 +767,32 @@ const axisMoney = n => n >= 1e9 ? H.num1(n / 1e9) + ' tỷ' : n >= 1e6 ? H.num1(
   <script>
 /* ===== Ảnh giao hàng: chụp, đóng giờ + vị trí lên ảnh, xem lại ===== */
 const Photo = {
-  da: false,   // máy đã cho vị trí trong lần mở app này
-  /** Trạng thái quyền vị trí của máy, hoặc null nếu trình duyệt không cho biết */
-  async quyen() { try { return await navigator.permissions.query({ name: 'geolocation' }); } catch (e) { return null; } },
-  /** Vị trí hiện tại -> { lat, lng, acc } hoặc báo lỗi bằng tiếng Việt. Trong nhà không bắt được GPS thì lấy theo Wi-Fi, sóng điện thoại */
-  locate() {
+  /** Máy này từng cho vị trí: lần sau tự lấy ngay. Nhớ trên máy vì iPhone không cho biết đã được phép hay chưa */
+  get da() { return localStorage.getItem('ecolar_gps') === '1'; },
+  set da(v) { v ? localStorage.setItem('ecolar_gps', '1') : localStorage.removeItem('ecolar_gps'); },
+  /** Quyền vị trí của máy, hoặc null nếu không biết chắc. iPhone luôn báo 'prompt', kể cả khi đã chặn (lỗi WebKit 293089) nên không tin được */
+  async quyen() { try { const q = await navigator.permissions.query({ name: 'geolocation' }); return Push.ios() && q.state === 'prompt' ? null : q; } catch (e) { return null; } },
+  /**
+   * Vị trí hiện tại -> { lat, lng, acc } hoặc báo lỗi bằng tiếng Việt. Không bắt được GPS thì lấy theo Wi-Fi, sóng điện thoại.
+   * App cài trên iPhone có khi không hỏi cũng không trả lời: tự thôi chờ (mã 9). Máy trả lời muộn thì gọi tre(vị trí).
+   */
+  locate(tre) {
     const g = navigator.geolocation; if (!g) return Promise.reject(new Error('Máy này không hỗ trợ định vị.'));
-    const lay = (gps, cho) => new Promise((ok, no) => g.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }), no, { enableHighAccuracy: gps, timeout: cho, maximumAge: 30000 }));
-    // Có máy không trả lời gì cả: tự thôi chờ để người giao còn ghi lý do và gửi được
-    const het = new Promise((ok, no) => setTimeout(() => no({ code: 3 }), 30000));
-    return Promise.race([lay(true, 12000).catch(e => { if (e.code === 1) throw e; return lay(false, 10000); }), het]).then(v => { Photo.da = true; return v; }, e => {
-      throw Object.assign(new Error(e.code === 1 ? 'Máy chưa cho app lấy vị trí.' : e.code === 3 ? 'Lấy vị trí quá lâu. Ra chỗ thoáng rồi thử lại.' : 'Không lấy được vị trí. Kiểm tra định vị (GPS) của máy đã bật chưa.'), { code: e.code });
+    let xong = false;
+    const lay = (gps, cho) => new Promise((ok, no) => {
+      const h = setTimeout(() => no({ code: 9 }), cho + 500);
+      g.getCurrentPosition(p => { clearTimeout(h); Photo.da = true; const v = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }; if (xong) { if (tre) tre(v); } else ok(v); },
+        e => { clearTimeout(h); no(e); }, { enableHighAccuracy: gps, timeout: cho, maximumAge: 30000 });
+    });
+    return lay(true, 10000).catch(e => { if (e.code === 1) throw e; return lay(false, 7000); }).then(v => { xong = true; return v; }, e => {
+      xong = true; if (e.code === 1) Photo.da = false;
+      throw Object.assign(new Error({ 1: 'Máy chưa cho app lấy vị trí.', 3: 'Lấy vị trí quá lâu. Ra chỗ thoáng rồi thử lại.', 9: 'Điện thoại không trả lời khi app hỏi vị trí.' }[e.code] || 'Không lấy được vị trí. Kiểm tra định vị (GPS) của máy đã bật chưa.'), { code: e.code });
     });
   },
-  /** Đã lỡ chặn thì máy không hỏi lại nữa, phải tự bật trong cài đặt */
-  cachBat: () => Push.ios() ? 'Mở Cài đặt của iPhone › Quyền riêng tư & Bảo mật › Dịch vụ định vị: bật lên, rồi vào Trang web Safari chọn Khi dùng ứng dụng. Xong đóng app mở lại.'
-    : /Android/.test(navigator.userAgent) ? 'Mở Chrome › dấu ba chấm › Cài đặt › Cài đặt trang web › Vị trí, chọn trang này rồi bấm Cho phép. Xong quay lại đây.'
-      : 'Bấm biểu tượng bên trái ô địa chỉ của trình duyệt, bật Vị trí, rồi bấm Lấy lại vị trí.',
+  /** Đã chặn hoặc máy im lặng thì phải tự bật trong cài đặt. Trả về từng bước */
+  cachBat: () => Push.ios() ? ['Mở Cài đặt của iPhone › Quyền riêng tư & Bảo mật › Dịch vụ định vị, bật lên.', 'Cũng ở trang đó, bấm Trang web Safari, chọn Khi dùng ứng dụng.', 'Mở Cài đặt › Ứng dụng › Safari › Vị trí, chọn Cho phép (máy cũ: Cài đặt › Safari › Vị trí).', 'Đóng hẳn app Ecolar rồi mở lại.']
+    : /Android/.test(navigator.userAgent) ? ['Mở Chrome › dấu ba chấm › Cài đặt › Cài đặt trang web › Vị trí.', 'Chọn trang này, bấm Cho phép.', 'Quay lại đây, bấm Lấy lại vị trí.']
+      : ['Bấm biểu tượng bên trái ô địa chỉ của trình duyệt, bật Vị trí.', 'Bấm Lấy lại vị trí.'],
   /** Thu nhỏ còn cạnh dài 1280px để gửi nhanh bằng 4G */
   async shrink(file) {
     const url = URL.createObjectURL(file);
@@ -818,19 +827,23 @@ const PhotoReport = {
     const redraw = () => st.list.forEach(x => { const r = raw.find(y => y.id === x.id); if (r) x.src = Photo.stamp(r.c, lines(r.t).concat(x.cu ? ['Ảnh có sẵn trong máy, gửi lúc ' + H.stampTime(r.sent)] : [])); });
     let q = null, dang = null, daMo = false, thuLai = false, traLoi; const coTraLoi = new Promise(r => { traLoi = r; });
     const find = () => dang || (dang = lay().finally(() => { dang = null; }));
+    async function nhan(v) {
+      st.loc = v; st.locErr = ''; st.chan = false; traLoi(); redraw();
+      try { st.addr = await api('geo.address', { lat: v.lat, lng: v.lng }, { silent: true }); if (st.addr) redraw(); } catch (e) {}
+    }
     async function lay() {
       st.da = st.finding = true; st.locErr = ''; st.chan = false;
-      try {
-        try { st.loc = await Photo.locate(); } finally { traLoi(); }
-        redraw();
-        try { st.addr = await api('geo.address', { lat: st.loc.lat, lng: st.loc.lng }, { silent: true }); if (st.addr) redraw(); } catch (e) {}
-      } catch (e) { st.locErr = e.message; st.chan = e.code === 1 && !(q && q.state === 'prompt'); } finally { st.finding = false; }
+      try { await nhan(await Photo.locate(nhan)); } catch (e) {
+        traLoi(); st.locErr = e.message; st.chan = e.code === 9 || (e.code === 1 && !(q && q.state === 'prompt'));
+        // Ghi vào nhật ký để biết máy nào, vướng ở đâu
+        track('Lỗi vị trí', o.maDon, 'Mã ' + (e.code || 0) + ', quyền ' + (q ? q.state : 'không rõ') + ', ' + H.device() + (Push.installed() ? ', app đã cài' : '') + ' ' + ((/OS (\d+[_.]\d+)|Android (\d+)/.exec(navigator.userAgent) || [''])[0]).replace('_', '.'));
+      } finally { st.finding = false; }
     }
     // Lần đầu bấm Chụp: máy hỏi chia sẻ vị trí trước, trả lời xong mới mở máy ảnh (mở cùng lúc thì máy ảnh che mất câu hỏi)
     async function bam(e) {
       if (st.da) { daMo = true; return; }
-      e.preventDefault(); const o = e.target; st.hoi = true; find(); await coTraLoi; st.hoi = false;
-      if (!daMo && o.isConnected && navigator.userActivation && navigator.userActivation.isActive) o.click();
+      e.preventDefault(); const i = e.target; st.hoi = true; find(); await Promise.race([coTraLoi, new Promise(r => setTimeout(r, 6000))]); st.hoi = false;
+      if (!daMo && i.isConnected && navigator.userActivation && navigator.userActivation.isActive) i.click();
     }
     // Vừa bật định vị ở ngoài rồi quay lại app
     const quayLai = () => { if (!document.hidden && st.da && !st.loc && (q ? q.state === 'granted' : Photo.da)) find(); };
@@ -838,7 +851,7 @@ const PhotoReport = {
       document.addEventListener('visibilitychange', quayLai);
       q = await Photo.quyen();
       if (q) q.onchange = () => { if (q.state === 'granted') { traLoi(); if (!st.loc) find(); } };
-      if (Photo.da || (q && q.state === 'granted')) find();   // đã cho phép rồi thì tự lấy, khỏi hỏi
+      if (q ? q.state === 'granted' || (Photo.da && q.state !== 'denied') : Photo.da) find();   // đã cho phép rồi thì tự lấy, khỏi hỏi
     });
     onUnmounted(() => { document.removeEventListener('visibilitychange', quayLai); if (q) q.onchange = null; });
     async function add(e) {
@@ -868,8 +881,9 @@ const PhotoReport = {
     <div class="shots"><div v-for="x in st.list" :key="x.id" class="shot"><img :src="x.src" alt="Ảnh giao hàng vừa chụp"><button type="button" class="btn sq" aria-label="Bỏ ảnh này" @click="del(x)"><Icon n="x"/></button></div>
       <label v-if="st.list.length < 3" class="shot add"><input type="file" accept="image/*" capture="environment" @click="bam" @change="add"><Icon n="camera"/><span>{{st.busy ? 'Đang xử lý…' : st.hoi ? 'Chờ vị trí…' : st.list.length ? 'Chụp thêm' : 'Chụp ảnh'}}</span></label></div>
     <div class="note mt" :class="st.loc ? 'g' : st.finding ? '' : 'a'"><Icon n="map"/><div class="grow">
-      <template v-if="st.loc">{{st.addr || (st.loc.lat.toFixed(5) + ', ' + st.loc.lng.toFixed(5))}}<div class="small">Sai số khoảng {{st.loc.acc}} m</div></template><template v-else-if="st.finding">Đang lấy vị trí… Nếu máy hỏi, bấm Cho phép.</template><template v-else-if="!st.da">App ghi nơi giao lên ảnh. Bấm Chụp ảnh, máy hỏi chia sẻ vị trí thì chọn <b>Cho phép</b>.</template><template v-else>{{st.locErr}}<div class="small" v-if="st.chan">{{Photo.cachBat()}}</div></template></div>
+      <template v-if="st.loc">{{st.addr || (st.loc.lat.toFixed(5) + ', ' + st.loc.lng.toFixed(5))}}<div class="small">Sai số khoảng {{st.loc.acc}} m</div></template><template v-else-if="st.finding">Đang lấy vị trí… Nếu máy hỏi, bấm Cho phép.</template><template v-else-if="!st.da">App ghi nơi giao lên ảnh. Bấm Chụp ảnh, máy hỏi chia sẻ vị trí thì chọn <b>Cho phép</b>.</template><template v-else>{{st.locErr}}</template></div>
       <button type="button" class="btn sm" v-if="!st.finding" @click="find">{{st.da ? 'Lấy lại vị trí' : 'Cho phép vị trí'}}</button></div>
+    <div class="note mt" v-if="st.chan && !st.loc && !st.finding"><div><b>Cách bật vị trí</b><ol class="mt" style="padding-left:18px"><li v-for="b in Photo.cachBat()">{{b}}</li></ol></div></div>
     <label class="f mt" v-if="st.da && !st.loc && !st.finding && need"><span class="req">Lý do không lấy được vị trí</span><textarea class="one" rows="1" v-model="st.lyDo" placeholder="VD: vùng không có sóng"></textarea><span class="hint">Quản lý sẽ thấy báo cáo này thiếu vị trí.</span></label>
     <div class="note r mt" v-if="st.err"><Icon n="alert"/>{{st.err}}</div></div>`
 };
