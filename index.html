@@ -477,6 +477,15 @@ const H = {
   role() { return store.boot ? store.boot.user.role : ''; },
   isMgr() { return ['ADMIN', 'QUAN_LY'].includes(H.role()); },
   me() { return store.boot ? store.boot.user.sheetName : ''; },
+  /** Tên của mình trong cột Người giao, kể cả tài khoản quản lý không có "Tên trên sheet" */
+  tenToi() { const u = store.boot.user; return u.sheetName || u.hoTen || u.username; },
+  /** Lựa chọn người giao: tài khoản Giao vận đang hoạt động, rồi tới chính mình. cu: tên đang ghi, luôn giữ lại để không mất dữ liệu cũ */
+  nguoiGiao(cu) {
+    const toi = H.tenToi(), l = [], co = {}, them = (v, ten) => { const k = H.key(v); if (k && !co[k]) { co[k] = 1; l.push({ v: H.key(cu) === k ? cu : v, ten }); } };
+    store.boot.team.filter(x => x.role === 'GIAO_VAN' && x.sheetName && H.key(x.sheetName) !== H.key(toi)).sort((a, b) => a.sheetName.localeCompare(b.sheetName, 'vi')).forEach(x => them(x.sheetName, x.sheetName + (x.hoTen && H.key(x.hoTen) !== H.key(x.sheetName) ? ' (' + x.hoTen + ')' : '')));
+    them(toi, 'Tôi (' + toi + ')'); them(cu, cu + ' (không có tài khoản giao vận)');
+    return l;
+  },
   delivTag(s) {
     const D = store.boot.delivery;
     return D.DONE.includes(s) ? 'g' : D.CANCEL.includes(s) ? '' : s === 'Đang giao' ? 'b' : 'a';
@@ -899,7 +908,7 @@ function openNotes() {
 /** Mở đúng chỗ cần xử lý của một thông báo */
 async function gotoNote(x) {
   const r = H.role(), phieu = /^(nop_tien|phieu_)/.test(x.loai);
-  const v = phieu ? (r === 'GIAO_VAN' ? 'cash' : r === 'SALE' ? 'mine' : 'finance') : r === 'GIAO_VAN' ? (x.loai === 'phan_don' ? 'deliv' : 'mine') : r === 'SALE' ? 'mine' : 'orders';
+  const v = phieu ? (r === 'GIAO_VAN' ? 'cash' : r === 'SALE' ? 'mine' : 'finance') : r === 'GIAO_VAN' ? (x.loai === 'phan_don' ? 'deliv' : 'mine') : r === 'SALE' ? 'mine' : x.loai === 'phan_don' ? 'deliv' : 'orders';
   Noti.open = false; invalidateOrders();
   if (store.view === v && !store.dirty) { store.view = ''; await nextTick(); }
   go(v, x.id && (v === 'mine' || v === 'orders') ? { don: x.id } : null);
@@ -1017,7 +1026,7 @@ const ORDER_SECTIONS = [
     { k: 'tuoi', l: 'Ngày tuổi (số ngày)', type: 'age', cls: 's2' }, { k: 'ptThanhToan', l: 'Khách trả bằng', opts: 'ptThanhToan', cls: 's2' }] },
   { t: 'Giao hàng', main: true, f: [
     { k: 'ngayGiao', l: 'Ngày giao', type: 'date', cls: 's2', ph: 'Chưa chốt ngày' }, { k: 'trangThai', l: 'Trạng thái giao', opts: 'trangThai', cls: 's2', editOnly: true },
-    { k: 'nguoiGiao', l: 'Người giao', list: 'nguoiGiao', cls: 's2', editOnly: true }, { k: 'phiShip', l: 'Phí ship (đ)', type: 'num', cls: 's2', editOnly: true },
+    { k: 'nguoiGiao', l: 'Người giao', type: 'giao', cls: 's2', editOnly: true }, { k: 'phiShip', l: 'Phí ship (đ)', type: 'num', cls: 's2', editOnly: true },
     { k: 'vanChuyen', l: 'Dặn dò giao hàng (nhà xe, giờ, điểm hẹn)', type: 'one', cls: 'all' }] },
   { t: 'Tiền', editOnly: true, f: [
     { k: 'coc', l: 'Khách đã cọc cho công ty (đ)', type: 'num', cls: 's2' },
@@ -1162,6 +1171,7 @@ const OrderForm = {
             <DateField v-if="x.type==='date'" v-model="f[x.k]" :placeholder="x.ph"/>
             <NumField v-else-if="x.type==='num'" v-model="f[x.k]"/>
             <template v-else-if="x.type==='age'"><NumField :modelValue="tuoi.so" @update:modelValue="tuoi.nhap" :placeholder="tuoi.cu"/><span class="hint" v-if="!st.err.tuoi">{{tuoi.min > 0 ? 'Từ ' + tuoi.min + ' trở lên, là tuổi lứa ' + tuoi.dan + (tuoi.giao ? ' lúc giao' : ' hôm nay') : 'Lứa này chưa ghi ngày nở'}}</span></template>
+            <select v-else-if="x.type==='giao'" v-model="f[x.k]"><option value="">Chưa xếp</option><option v-for="v in H.nguoiGiao(o.nguoiGiao)" :value="v.v">{{v.ten}}</option></select>
             <select v-else-if="x.opts" v-model="f[x.k]"><option v-if="!f[x.k]" value="">Chọn…</option><option v-for="v in optsOf(x)" :value="v">{{v}}</option></select>
             <textarea v-else-if="x.type==='one' || x.type==='area'" :class="{one: x.type==='one'}" rows="1" v-model="f[x.k]" :inputmode="x.mode"></textarea>
             <input v-else v-model="f[x.k]" :list="x.list ? 'dl-' + x.list : null" autocomplete="off">
@@ -1176,7 +1186,7 @@ const OrderForm = {
       <button type="button" class="btn link mt" v-if="!st.more" @click="st.more=true"><Icon n="plus"/>Thêm thông tin khác</button>
       <div class="total" v-if="ed('gia') || ed('boiThuong')"><span>{{qty}} con × {{H.money(f.gia)}}đ</span><b>{{H.money(thu)}}đ</b></div>
       <label class="f mt" :class="{err: st.err.reason}" v-if="reasonFor"><span class="req">Lý do {{reasonFor}}</span><input v-model="st.reason" placeholder="Sẽ được ghi vào ghi chú của đơn"><span class="msg" v-if="st.err.reason">{{st.err.reason}}</span></label>
-      <datalist v-for="k in ['nguoiGiao','nguoiThu','nguon','sale']" :id="'dl-' + k"><option v-for="v in b.catalogs[k]" :value="v"></option></datalist>
+      <datalist v-for="k in ['nguoiThu','nguon','sale']" :id="'dl-' + k"><option v-for="v in b.catalogs[k]" :value="v"></option></datalist>
     </template>
 
     <template #foot>
@@ -1609,7 +1619,7 @@ const DeliveryDialog = {
     const moi = !D.DONE.includes(o.trangThai), hoiNgay = moi && !!o.ngayGiao && o.ngayGiao < t;
     const st = reactive({ more: false, saving: false, err: '' }), ph = { v: null };
     // Giao vận phải có ảnh + vị trí khi báo đã giao lần đầu; sửa lại kết quả thì chụp thêm nếu muốn
-    const canAnh = moi && H.role() === 'GIAO_VAN' && H.key(store.boot.settings.batBuocAnh) !== 'khong';
+    const canAnh = moi && (H.role() === 'GIAO_VAN' || H.key(props.order.nguoiGiao) === H.key(H.tenToi())) && H.key(store.boot.settings.batBuocAnh) !== 'khong';
     // Đang sửa lại đơn đã thu tiền mặt thì tính lại từ đầu, còn lại lấy phần khách chưa trả (đã trừ cọc)
     const base = [M.DA_THU_TM, M.MOT_PHAN].includes(o.trangThaiTien) || !o.m ? H.due(o) : o.m.khachNo;
     const due = computed(() => Math.max(0, (+base || 0) - ((+f.haoHut || 0) - (+o.haoHut || 0)) * (+o.gia || 0)));
@@ -1822,7 +1832,7 @@ const DeliveryView = {
 const CashView = {
   setup() {
     const st = reactive({ list: null, subs: [], off: {}, note: '', ask: false, saving: false });
-    async function load() { try { const [a, b] = await Promise.all([api('cash.onHand', {}), api('cash.submissions', {})]); st.list = a; st.subs = b; st.off = {}; } catch (e) { st.list = st.list || []; } }
+    async function load() { try { const [a, b] = await Promise.all([api('cash.onHand', { cuaToi: true }), api('cash.submissions', { cuaToi: true })]); st.list = a; st.subs = b; st.off = {}; } catch (e) { st.list = st.list || []; } }
     onMounted(load); onBack(() => { if (!Object.values(st.off).some(Boolean)) load(); });   // đang bỏ chọn dở thì không tick lại
     const val = o => +o.daThu || H.due(o);
     const pick = computed(() => (st.list || []).filter(o => !st.off[o.maDon]));
@@ -2171,8 +2181,8 @@ const PlanView = {
     // Bản in/PDF lấy dữ liệu đã lưu, nên tự lưu trước cho chắc
     async function pdf() { if (store.dirty && !(await save())) return; try { const r = await api('plan.pdf', { date: st.date }); H.download(r.base64, r.name); toast('Đã tải PDF' + (r.driveUrl ? ' và lưu một bản vào Drive.' : '.')); } catch (e) {} }
     async function print() { if (store.dirty && !(await save())) return; H.openPlan(st.date); }
-    const drivers = r => { const l = (b.catalogs.nguoiGiao || []).slice(); if (r.nguoiGiao && !l.includes(r.nguoiGiao)) l.unshift(r.nguoiGiao); return l; };
-    return { st, store, H, b, routes, cands, GRP, cnt, tot, addRoute, add, move, rm, rmRoute, save, pdf, print, touch, drivers, shift: n => { st.date = H.addDays(st.date, n); }, reload: load };
+    const coGiaoVan = computed(() => b.team.some(x => x.role === 'GIAO_VAN' && x.sheetName));
+    return { st, store, H, b, routes, cands, GRP, cnt, tot, addRoute, add, move, rm, rmRoute, save, pdf, print, touch, coGiaoVan, shift: n => { st.date = H.addDays(st.date, n); }, reload: load };
   },
   template: `<div>
     <PageHead class="many" title="Kế hoạch giao" :sub="tot.don ? tot.don + ' đơn, ' + tot.con + ' con, ' + routes.length + ' tuyến, cần thu ' + H.money(tot.thu) + 'đ' : 'Xếp đơn vào tuyến xe và chọn người giao'">
@@ -2192,7 +2202,7 @@ const PlanView = {
         <Empty v-if="!routes.length" icon="truck" title="Chưa có tuyến nào">Bấm "Thêm" ở một đơn để bắt đầu, hoặc tạo tuyến trước.<br><button class="btn pri mt" @click="addRoute"><Icon n="plus"/>Tạo tuyến</button></Empty>
         <div v-for="(r,i) in routes" class="route" :class="{on: routes.length > 1 && st.cur===i}" @mousedown="st.cur=i">
           <div class="row mb"><b class="grow">Tuyến {{i+1}}<span class="muted" style="font-weight:400"> · {{r.stops.length}} đơn</span></b><button class="btn sm red" @click="rmRoute(i)">Xóa tuyến</button></div>
-          <div class="grid g4" @input="touch" @change="touch"><label class="f"><span class="req">Người giao</span><select v-model="r.nguoiGiao"><option value="" disabled>Chọn…</option><option v-for="d in drivers(r)">{{d}}</option></select></label>
+          <div class="grid g4" @input="touch" @change="touch"><label class="f"><span class="req">Người giao</span><select v-model="r.nguoiGiao"><option value="" disabled>Chọn…</option><option v-for="d in H.nguoiGiao(r.nguoiGiao)" :value="d.v">{{d.ten}}</option></select><span class="hint" v-if="!coGiaoVan">Muốn chọn người khác thì tạo tài khoản Giao vận cho họ ở mục Tài khoản</span></label>
             <label class="f"><span>Phương tiện</span><select v-model="r.phuongTien"><option v-for="p in b.catalogs.phuongTien">{{p}}</option></select></label><label class="f"><span>Giờ đi</span><input v-model="r.gioXuatPhat" placeholder="6:00"></label>
             <label class="f"><span>Xuất phát từ</span><input list="dl-xp" v-model="r.diemXuatPhat"></label><label class="f all"><span>Ghi chú tuyến</span><input v-model="r.ghiChu"></label></div>
           <p class="muted mt" v-if="!r.stops.length">Chưa có đơn. Bấm nút thêm ở danh sách đơn chờ.</p>
@@ -2239,7 +2249,7 @@ const FlocksView = {
 const UsersView = {
   setup() {
     const b = store.boot, st = reactive({ list: null, edit: null, isNew: false, saving: false, err: '', made: '' });
-    async function load() { try { st.list = await api('users.list', {}); } catch (e) { st.list = st.list || []; } }
+    async function load() { try { st.list = await api('users.list', {}); b.team = b.team.filter(x => x.role === 'ADMIN' && H.role() !== 'ADMIN').concat(st.list.filter(x => x.status === 'Hoạt động')); /* tài khoản mới chọn được ngay ở Kế hoạch giao */ } catch (e) { st.list = st.list || []; } }
     onMounted(load);
     const roles = Object.keys(b.roles).filter(r => H.role() === 'ADMIN' || ['SALE', 'GIAO_VAN', 'KE_TOAN'].includes(r));
     const DESC = { SALE: 'Thêm và sửa đơn của mình, xem tổng đơn', GIAO_VAN: 'Xem đơn được phân, báo kết quả giao, nộp tiền mặt', KE_TOAN: 'Xác nhận tiền về, theo dõi công nợ', QUAN_LY: 'Quản lý đơn, kế hoạch giao, đàn gà, tài khoản', ADMIN: 'Toàn quyền hệ thống' };
@@ -2441,7 +2451,7 @@ const HELP = {
   SALE: ['Bấm "Thêm đơn". Nhập số điện thoại trước: khách cũ thì bấm "Dùng lại tên, địa chỉ".', 'Dùng các nút lọc phía trên danh sách để xem đơn chưa giao, đơn giao ngày mai hoặc đơn nợ lâu.', 'Bấm vào một đơn để xem đơn đang ở bước nào, rồi "Sửa đơn" nếu cần. Dời ngày, đổi giá hoặc hủy thì phải ghi lý do.', 'Đơn đã chốt tiền thì không đổi được số con và giá. Cần đổi thì báo quản lý.'],
   GIAO_VAN: ['Mục "Giao hàng" xếp sẵn đơn theo thứ tự đi. Đơn viền xanh là đơn tiếp theo.', 'Lên đường thì bấm "Bắt đầu đi giao" để công ty biết.', 'Giao xong bấm "Cập nhật giao", chọn khách trả thế nào, chụp ảnh, rồi bấm nút xanh ở cuối. Máy hỏi vị trí thì bấm Cho phép.', 'Chưa giao được thì chọn "Chưa giao được" và lý do.', 'Cuối ngày vào "Tiền mặt", bấm "Nộp". Tiền chỉ hết tên bạn khi kế toán xác nhận.'],
   KE_TOAN: ['Mở "Đối soát". Xử lý phiếu nộp tiền trước: đếm tiền, nhập số thực nhận, xác nhận.', 'Tiền chuyển khoản: bấm "Tải sao kê", chọn file tải từ ngân hàng. App tự tìm đơn khớp, bạn xem lại rồi bấm xác nhận.', 'Không có file sao kê: ở tab "Khách chưa trả", tick các đơn đã thấy tiền rồi bấm "CK đã về đủ".', 'Khách cọc trước: mở đơn, bấm "Sửa đơn", ghi vào ô "Khách đã cọc". Giao vận sẽ chỉ thu phần còn lại.', 'Tiền lệch hoặc trả lại phiếu thì phải ghi lý do.', 'Mục "Công nợ" xếp đơn nợ lâu nhất lên đầu, có nút gọi khách.'],
-  QUAN_LY: ['"Tổng quan" liệt kê việc cần làm. Bấm vào từng dòng để đi thẳng tới chỗ xử lý.', '"Kế hoạch giao": bấm "Thêm" ở đơn chờ, chọn người giao, rồi "Lưu kế hoạch". Giao vận thấy ngay trên điện thoại.', 'Có lứa gà mới thì vào "Đàn gà", bấm "Tạo đàn mới".', '"Báo cáo giao" có ảnh, giờ và vị trí từng lần giao. Dòng đỏ là không có vị trí.', '"Nhật ký" cho xem tổng mọi người, bấm vào một người để xem họ đã làm gì.', 'Mở một đơn rồi bấm "Hóa đơn" để in hoặc tải PDF. Tick nhiều đơn để xuất cùng lúc.', 'Nhân viên mới thì vào "Tài khoản", tạo xong bấm "Sao chép" để gửi thông tin đăng nhập.']
+  QUAN_LY: ['"Tổng quan" liệt kê việc cần làm. Bấm vào từng dòng để đi thẳng tới chỗ xử lý.', '"Kế hoạch giao": bấm "Thêm" ở đơn chờ, chọn người giao, rồi "Lưu kế hoạch". Giao vận thấy ngay trên điện thoại. Chọn "Tôi" nếu bạn tự đi giao, rồi báo kết quả ở mục "Tôi đi giao".', 'Có lứa gà mới thì vào "Đàn gà", bấm "Tạo đàn mới".', '"Báo cáo giao" có ảnh, giờ và vị trí từng lần giao. Dòng đỏ là không có vị trí.', '"Nhật ký" cho xem tổng mọi người, bấm vào một người để xem họ đã làm gì.', 'Mở một đơn rồi bấm "Hóa đơn" để in hoặc tải PDF. Tick nhiều đơn để xuất cùng lúc.', 'Nhân viên mới thì vào "Tài khoản", tạo xong bấm "Sao chép" để gửi thông tin đăng nhập.']
 };
 HELP.ADMIN = HELP.QUAN_LY;
 
@@ -2449,7 +2459,7 @@ const V = {
   dash: ['Tổng quan', 'home'], orders: ['Đơn hàng', 'list'], plan: ['Kế hoạch giao', 'truck', 'Kế hoạch'], finance: ['Đối soát', 'wallet'], debt: ['Công nợ', 'clock'], stats: ['Thống kê', 'chart'],
   flocks: ['Đàn gà', 'flock'], users: ['Tài khoản', 'users'], settings: ['Cài đặt', 'gear'], log: ['Nhật ký', 'log'], mine: ['Đơn của tôi', 'list'], all: ['Tổng đơn', 'flock'], deliv: ['Giao hàng', 'truck'], cash: ['Tiền mặt', 'cash'], report: ['Báo cáo giao', 'camera']
 };
-const MGR = [['', ['dash', 'orders', 'plan', 'report']], ['Tiền', ['finance', 'debt', 'stats']], ['Thiết lập', ['flocks', 'users', 'settings', 'log']]];
+const MGR = [['', ['dash', 'orders', 'plan', 'report']], ['Tôi đi giao', ['deliv', 'cash']], ['Tiền', ['finance', 'debt', 'stats']], ['Thiết lập', ['flocks', 'users', 'settings', 'log']]];
 const NAV = { ADMIN: MGR, QUAN_LY: MGR, SALE: [['', ['mine', 'all', 'stats']]], GIAO_VAN: [['', ['deliv', 'cash', 'mine']]], KE_TOAN: [['', ['finance', 'debt', 'orders', 'stats', 'report']]] };
 
 const Shell = {
