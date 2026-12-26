@@ -767,15 +767,23 @@ const axisMoney = n => n >= 1e9 ? H.num1(n / 1e9) + ' tỷ' : n >= 1e6 ? H.num1(
   <script>
 /* ===== Ảnh giao hàng: chụp, đóng giờ + vị trí lên ảnh, xem lại ===== */
 const Photo = {
-  /** Vị trí hiện tại -> { lat, lng, acc } hoặc báo lỗi bằng tiếng Việt */
+  da: false,   // máy đã cho vị trí trong lần mở app này
+  /** Trạng thái quyền vị trí của máy, hoặc null nếu trình duyệt không cho biết */
+  async quyen() { try { return await navigator.permissions.query({ name: 'geolocation' }); } catch (e) { return null; } },
+  /** Vị trí hiện tại -> { lat, lng, acc } hoặc báo lỗi bằng tiếng Việt. Trong nhà không bắt được GPS thì lấy theo Wi-Fi, sóng điện thoại */
   locate() {
-    return new Promise((ok, no) => {
-      if (!navigator.geolocation) return no(new Error('Máy này không hỗ trợ định vị.'));
-      navigator.geolocation.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }),
-        e => no(new Error(e.code === 1 ? 'Bạn chưa cho phép lấy vị trí. Mở cài đặt trang web của trình duyệt, bật Vị trí.' : e.code === 3 ? 'Lấy vị trí quá lâu. Ra chỗ thoáng rồi thử lại.' : 'Không lấy được vị trí. Kiểm tra định vị (GPS) của máy.')),
-        { enableHighAccuracy: true, timeout: 20000, maximumAge: 30000 });
+    const g = navigator.geolocation; if (!g) return Promise.reject(new Error('Máy này không hỗ trợ định vị.'));
+    const lay = (gps, cho) => new Promise((ok, no) => g.getCurrentPosition(p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 0) }), no, { enableHighAccuracy: gps, timeout: cho, maximumAge: 30000 }));
+    // Có máy không trả lời gì cả: tự thôi chờ để người giao còn ghi lý do và gửi được
+    const het = new Promise((ok, no) => setTimeout(() => no({ code: 3 }), 30000));
+    return Promise.race([lay(true, 12000).catch(e => { if (e.code === 1) throw e; return lay(false, 10000); }), het]).then(v => { Photo.da = true; return v; }, e => {
+      throw Object.assign(new Error(e.code === 1 ? 'Máy chưa cho app lấy vị trí.' : e.code === 3 ? 'Lấy vị trí quá lâu. Ra chỗ thoáng rồi thử lại.' : 'Không lấy được vị trí. Kiểm tra định vị (GPS) của máy đã bật chưa.'), { code: e.code });
     });
   },
+  /** Đã lỡ chặn thì máy không hỏi lại nữa, phải tự bật trong cài đặt */
+  cachBat: () => Push.ios() ? 'Mở Cài đặt của iPhone › Quyền riêng tư & Bảo mật › Dịch vụ định vị: bật lên, rồi vào Trang web Safari chọn Khi dùng ứng dụng. Xong đóng app mở lại.'
+    : /Android/.test(navigator.userAgent) ? 'Mở Chrome › dấu ba chấm › Cài đặt › Cài đặt trang web › Vị trí, chọn trang này rồi bấm Cho phép. Xong quay lại đây.'
+      : 'Bấm biểu tượng bên trái ô địa chỉ của trình duyệt, bật Vị trí, rồi bấm Lấy lại vị trí.',
   /** Thu nhỏ còn cạnh dài 1280px để gửi nhanh bằng 4G */
   async shrink(file) {
     const url = URL.createObjectURL(file);
@@ -802,19 +810,37 @@ const Photo = {
 const PhotoReport = {
   props: { order: Object, need: Boolean },
   setup(p, { expose }) {
-    const st = reactive({ list: [], busy: false, err: '', loc: null, addr: '', locErr: '', finding: false, lyDo: '' }), raw = []; let seq = 0;
+    const st = reactive({ list: [], busy: false, err: '', loc: null, addr: '', locErr: '', finding: false, hoi: false, da: false, chan: false, lyDo: '' }), raw = []; let seq = 0;
     const o = p.order, u = store.boot.user;
     const lines = t => [H.stampTime(t) + ' · ' + o.maDon, H.first(o.khach) + ' · Giao: ' + (o.nguoiGiao || u.hoTen || u.username),
       st.loc ? st.loc.lat.toFixed(6) + ', ' + st.loc.lng.toFixed(6) + ' (sai số ' + st.loc.acc + ' m)' : 'Chưa có vị trí'].concat(st.addr ? [st.addr] : []);
     // Vị trí về sau khi chụp thì đóng lại dòng chữ trên các ảnh đã chụp
     const redraw = () => st.list.forEach(x => { const r = raw.find(y => y.id === x.id); if (r) x.src = Photo.stamp(r.c, lines(r.t).concat(x.cu ? ['Ảnh có sẵn trong máy, gửi lúc ' + H.stampTime(r.sent)] : [])); });
-    async function find() {
-      st.finding = true; st.locErr = '';
+    let q = null, dang = null, daMo = false, thuLai = false, traLoi; const coTraLoi = new Promise(r => { traLoi = r; });
+    const find = () => dang || (dang = lay().finally(() => { dang = null; }));
+    async function lay() {
+      st.da = st.finding = true; st.locErr = ''; st.chan = false;
       try {
-        st.loc = await Photo.locate(); redraw();
+        try { st.loc = await Photo.locate(); } finally { traLoi(); }
+        redraw();
         try { st.addr = await api('geo.address', { lat: st.loc.lat, lng: st.loc.lng }, { silent: true }); if (st.addr) redraw(); } catch (e) {}
-      } catch (e) { st.locErr = e.message; } finally { st.finding = false; }
+      } catch (e) { st.locErr = e.message; st.chan = e.code === 1 && !(q && q.state === 'prompt'); } finally { st.finding = false; }
     }
+    // Lần đầu bấm Chụp: máy hỏi chia sẻ vị trí trước, trả lời xong mới mở máy ảnh (mở cùng lúc thì máy ảnh che mất câu hỏi)
+    async function bam(e) {
+      if (st.da) { daMo = true; return; }
+      e.preventDefault(); const o = e.target; st.hoi = true; find(); await coTraLoi; st.hoi = false;
+      if (!daMo && o.isConnected && navigator.userActivation && navigator.userActivation.isActive) o.click();
+    }
+    // Vừa bật định vị ở ngoài rồi quay lại app
+    const quayLai = () => { if (!document.hidden && st.da && !st.loc && (q ? q.state === 'granted' : Photo.da)) find(); };
+    onMounted(async () => {
+      document.addEventListener('visibilitychange', quayLai);
+      q = await Photo.quyen();
+      if (q) q.onchange = () => { if (q.state === 'granted') { traLoi(); if (!st.loc) find(); } };
+      if (Photo.da || (q && q.state === 'granted')) find();   // đã cho phép rồi thì tự lấy, khỏi hỏi
+    });
+    onUnmounted(() => { document.removeEventListener('visibilitychange', quayLai); if (q) q.onchange = null; });
     async function add(e) {
       const files = [...e.target.files]; e.target.value = ''; st.err = ''; st.busy = true;
       try {
@@ -823,10 +849,10 @@ const PhotoReport = {
           raw.push(r); st.list.push({ id: r.id, cu, src: '' });
         }
         redraw();
+        if (st.list.length && !st.loc && !thuLai && !(q && q.state === 'denied')) { thuLai = true; find(); }   // lướt qua câu hỏi thì hỏi lại đúng một lần
       } catch (x) { st.err = x.message; } finally { st.busy = false; }
     }
     function del(x) { st.list = st.list.filter(y => y.id !== x.id); }
-    onMounted(find);
     function rep() {
       if (p.need && !st.list.length) throw new Error('Chụp ít nhất 1 ảnh lúc giao hàng.');
       if (st.busy || (p.need && st.finding)) throw new Error(st.busy ? 'Ảnh đang xử lý, chờ một chút.' : 'Đang lấy vị trí, chờ vài giây rồi bấm lại.');
@@ -836,15 +862,15 @@ const PhotoReport = {
       return { anh: st.list.map(x => x.src), viTri: st.loc, diaChi: st.addr, lyDo: st.loc ? '' : st.lyDo.trim(), gioMay: r ? H.stampTime(r.t) + (st.list[0].cu ? ' (ảnh có sẵn)' : '') : '' };
     }
     expose({ rep, has: () => st.list.length > 0 });
-    return { st, find, add, del, H };
+    return { st, find, add, del, bam, Photo, H };
   },
   template: `<div><h3 class="sec">Ảnh lúc giao <span class="muted small" v-if="!need">(không bắt buộc)</span></h3>
     <div class="shots"><div v-for="x in st.list" :key="x.id" class="shot"><img :src="x.src" alt="Ảnh giao hàng vừa chụp"><button type="button" class="btn sq" aria-label="Bỏ ảnh này" @click="del(x)"><Icon n="x"/></button></div>
-      <label v-if="st.list.length < 3" class="shot add"><input type="file" accept="image/*" capture="environment" @change="add"><Icon n="camera"/><span>{{st.busy ? 'Đang xử lý…' : st.list.length ? 'Chụp thêm' : 'Chụp ảnh'}}</span></label></div>
+      <label v-if="st.list.length < 3" class="shot add"><input type="file" accept="image/*" capture="environment" @click="bam" @change="add"><Icon n="camera"/><span>{{st.busy ? 'Đang xử lý…' : st.hoi ? 'Chờ vị trí…' : st.list.length ? 'Chụp thêm' : 'Chụp ảnh'}}</span></label></div>
     <div class="note mt" :class="st.loc ? 'g' : st.finding ? '' : 'a'"><Icon n="map"/><div class="grow">
-      <template v-if="st.loc">{{st.addr || (st.loc.lat.toFixed(5) + ', ' + st.loc.lng.toFixed(5))}}<div class="small">Sai số khoảng {{st.loc.acc}} m</div></template><template v-else-if="st.finding">Đang lấy vị trí… Nếu máy hỏi, bấm Cho phép.</template><template v-else>{{st.locErr}}</template></div>
-      <button type="button" class="btn sm" v-if="!st.finding" @click="find">Lấy lại vị trí</button></div>
-    <label class="f mt" v-if="!st.loc && !st.finding && need"><span class="req">Lý do không lấy được vị trí</span><textarea class="one" rows="1" v-model="st.lyDo" placeholder="VD: vùng không có sóng"></textarea><span class="hint">Quản lý sẽ thấy báo cáo này thiếu vị trí.</span></label>
+      <template v-if="st.loc">{{st.addr || (st.loc.lat.toFixed(5) + ', ' + st.loc.lng.toFixed(5))}}<div class="small">Sai số khoảng {{st.loc.acc}} m</div></template><template v-else-if="st.finding">Đang lấy vị trí… Nếu máy hỏi, bấm Cho phép.</template><template v-else-if="!st.da">App ghi nơi giao lên ảnh. Bấm Chụp ảnh, máy hỏi chia sẻ vị trí thì chọn <b>Cho phép</b>.</template><template v-else>{{st.locErr}}<div class="small" v-if="st.chan">{{Photo.cachBat()}}</div></template></div>
+      <button type="button" class="btn sm" v-if="!st.finding" @click="find">{{st.da ? 'Lấy lại vị trí' : 'Cho phép vị trí'}}</button></div>
+    <label class="f mt" v-if="st.da && !st.loc && !st.finding && need"><span class="req">Lý do không lấy được vị trí</span><textarea class="one" rows="1" v-model="st.lyDo" placeholder="VD: vùng không có sóng"></textarea><span class="hint">Quản lý sẽ thấy báo cáo này thiếu vị trí.</span></label>
     <div class="note r mt" v-if="st.err"><Icon n="alert"/>{{st.err}}</div></div>`
 };
 
@@ -2449,7 +2475,7 @@ const PwdDialog = {
 
 const HELP = {
   SALE: ['Bấm "Thêm đơn". Nhập số điện thoại trước: khách cũ thì bấm "Dùng lại tên, địa chỉ".', 'Dùng các nút lọc phía trên danh sách để xem đơn chưa giao, đơn giao ngày mai hoặc đơn nợ lâu.', 'Bấm vào một đơn để xem đơn đang ở bước nào, rồi "Sửa đơn" nếu cần. Dời ngày, đổi giá hoặc hủy thì phải ghi lý do.', 'Đơn đã chốt tiền thì không đổi được số con và giá. Cần đổi thì báo quản lý.'],
-  GIAO_VAN: ['Mục "Giao hàng" xếp sẵn đơn theo thứ tự đi. Đơn viền xanh là đơn tiếp theo.', 'Lên đường thì bấm "Bắt đầu đi giao" để công ty biết.', 'Giao xong bấm "Cập nhật giao", chọn khách trả thế nào, chụp ảnh, rồi bấm nút xanh ở cuối. Máy hỏi vị trí thì bấm Cho phép.', 'Chưa giao được thì chọn "Chưa giao được" và lý do.', 'Cuối ngày vào "Tiền mặt", bấm "Nộp". Tiền chỉ hết tên bạn khi kế toán xác nhận.'],
+  GIAO_VAN: ['Mục "Giao hàng" xếp sẵn đơn theo thứ tự đi. Đơn viền xanh là đơn tiếp theo.', 'Lên đường thì bấm "Bắt đầu đi giao" để công ty biết.', 'Giao xong bấm "Cập nhật giao", chọn khách trả thế nào, chụp ảnh, rồi bấm nút xanh ở cuối. Bấm Chụp mà máy hỏi vị trí thì chọn Cho phép.', 'Chưa giao được thì chọn "Chưa giao được" và lý do.', 'Cuối ngày vào "Tiền mặt", bấm "Nộp". Tiền chỉ hết tên bạn khi kế toán xác nhận.'],
   KE_TOAN: ['Mở "Đối soát". Xử lý phiếu nộp tiền trước: đếm tiền, nhập số thực nhận, xác nhận.', 'Tiền chuyển khoản: bấm "Tải sao kê", chọn file tải từ ngân hàng. App tự tìm đơn khớp, bạn xem lại rồi bấm xác nhận.', 'Không có file sao kê: ở tab "Khách chưa trả", tick các đơn đã thấy tiền rồi bấm "CK đã về đủ".', 'Khách cọc trước: mở đơn, bấm "Sửa đơn", ghi vào ô "Khách đã cọc". Giao vận sẽ chỉ thu phần còn lại.', 'Tiền lệch hoặc trả lại phiếu thì phải ghi lý do.', 'Mục "Công nợ" xếp đơn nợ lâu nhất lên đầu, có nút gọi khách.'],
   QUAN_LY: ['"Tổng quan" liệt kê việc cần làm. Bấm vào từng dòng để đi thẳng tới chỗ xử lý.', '"Kế hoạch giao": bấm "Thêm" ở đơn chờ, chọn người giao, rồi "Lưu kế hoạch". Giao vận thấy ngay trên điện thoại. Chọn "Tôi" nếu bạn tự đi giao, rồi báo kết quả ở mục "Tôi đi giao".', 'Có lứa gà mới thì vào "Đàn gà", bấm "Tạo đàn mới".', '"Báo cáo giao" có ảnh, giờ và vị trí từng lần giao. Dòng đỏ là không có vị trí.', '"Nhật ký" cho xem tổng mọi người, bấm vào một người để xem họ đã làm gì.', 'Mở một đơn rồi bấm "Hóa đơn" để in hoặc tải PDF. Tick nhiều đơn để xuất cùng lúc.', 'Nhân viên mới thì vào "Tài khoản", tạo xong bấm "Sao chép" để gửi thông tin đăng nhập.']
 };
